@@ -215,8 +215,7 @@ export class ActivitiesService {
       );
     }
 
-    // Status changes go only through updateActivityStatus (R10 + activity:publish), D24.
-    // The body `id` is ignored so save() can never target another activity, D26.
+    // The URL selects the activity, regardless of the body id.
     activity = {
       ...activity,
       ...activityData,
@@ -224,8 +223,17 @@ export class ActivitiesService {
       status: activity.status,
     };
 
-    const updatedActivity = await this.activitiesRepository.save(activity);
-    return this.findById(updatedActivity.id);
+    // Never write the snapshot's status: it may have changed concurrently.
+    await this.activitiesRepository.update(activity.id, {
+      title: activity.title,
+      description: activity.description,
+      datetime: activity.datetime,
+      points: activity.points,
+      location: activity.location,
+      requiresRegistration: activity.requiresRegistration,
+      requiresAttendanceValidation: activity.requiresAttendanceValidation,
+    });
+    return this.findById(activity.id);
   }
 
   async getParticipants(
