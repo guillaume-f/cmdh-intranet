@@ -23,7 +23,7 @@ import { UsersModule } from './users/users.module';
         password: config.get<string>('DB_PASSWORD') as string,
         database: config.get<string>('DB_NAME') as string,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
+        migrations: [__dirname + '/database/migrations/!(*.spec){.ts,.js}'],
         synchronize: false,
       }),
     }),

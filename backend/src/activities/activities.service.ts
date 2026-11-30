@@ -6,6 +6,7 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { activityDateValidator } from 'src/validators/business-rules/activity-date';
 import { Repository } from 'typeorm';
+import { isUniqueViolation } from '../database/unique-violation.util';
 import { Activity } from './entities/activity.entity';
 import { AttendanceValidation } from './entities/attendance-validation.entity';
 import { Registration } from './entities/registration.entity';
@@ -236,23 +237,32 @@ export class ActivitiesService {
   ): Promise<void> {
     await this.assertRequiresAttendanceValidation(activityId);
 
-    let validation = await this.attendanceRepository
-      .createQueryBuilder('attendance')
-      .where('attendance.activityId = :activityId', { activityId })
-      .andWhere('attendance.userId = :userId', { userId })
-      .getOne();
-
-    if (!validation) {
-      validation = this.attendanceRepository.create({
-        activity: { id: activityId } as Activity,
-        user: { id: userId },
-        isPresent,
-      });
-    } else {
-      validation.isPresent = isPresent;
+    const existing = await this.findAttendance(activityId, userId);
+    if (existing) {
+      existing.isPresent = isPresent;
+      await this.attendanceRepository.save(existing);
+      return;
     }
 
-    await this.attendanceRepository.save(validation);
+    try {
+      await this.attendanceRepository.save(
+        this.attendanceRepository.create({
+          activity: { id: activityId } as Activity,
+          user: { id: userId },
+          isPresent,
+        }),
+      );
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      // Lost a concurrent insert race: apply our value to the winning row.
+      await this.attendanceRepository
+        .createQueryBuilder()
+        .update(AttendanceValidation)
+        .set({ isPresent })
+        .where('activityId = :activityId', { activityId })
+        .andWhere('userId = :userId', { userId })
+        .execute();
+    }
   }
 
   async bulkAddParticipants(
@@ -261,19 +271,20 @@ export class ActivitiesService {
   ): Promise<void> {
     await this.assertRequiresAttendanceValidation(activityId);
 
-    for (const userId of userIds) {
-      const exists = await this.attendanceRepository
-        .createQueryBuilder('attendance')
-        .where('attendance.activityId = :activityId', { activityId })
-        .andWhere('attendance.userId = :userId', { userId })
-        .getOne();
-      if (!exists) {
-        const validation = this.attendanceRepository.create({
-          activity: { id: activityId } as Activity,
-          user: { id: userId },
-          isPresent: true,
-        });
-        await this.attendanceRepository.save(validation);
+    for (const userId of new Set(userIds)) {
+      if (await this.findAttendance(activityId, userId)) continue;
+
+      try {
+        await this.attendanceRepository.save(
+          this.attendanceRepository.create({
+            activity: { id: activityId } as Activity,
+            user: { id: userId },
+            isPresent: true,
+          }),
+        );
+      } catch (error) {
+        // Lost a concurrent insert race: the winning row is left untouched.
+        if (!isUniqueViolation(error)) throw error;
       }
     }
   }
@@ -289,22 +300,47 @@ export class ActivitiesService {
 
     this.assertNotPast(activity, 'The registration deadline has passed.');
 
-    const existing = await this.registrationsRepository
-      .createQueryBuilder('registration')
-      .where('registration.activityId = :activityId', { activityId })
-      .andWhere('registration.userId = :userId', { userId })
-      .getOne();
-
+    const existing = await this.findRegistration(activityId, userId);
     if (existing) {
       return existing;
     }
 
-    const registration = this.registrationsRepository.create({
-      activity: { id: activityId } as Activity,
-      user: { id: userId },
-    });
+    try {
+      return await this.registrationsRepository.save(
+        this.registrationsRepository.create({
+          activity: { id: activityId } as Activity,
+          user: { id: userId },
+        }),
+      );
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      // Lost a concurrent insert race: return the winning registration.
+      const winner = await this.findRegistration(activityId, userId);
+      if (!winner) throw error;
+      return winner;
+    }
+  }
 
-    return this.registrationsRepository.save(registration);
+  private findRegistration(
+    activityId: string,
+    userId: string,
+  ): Promise<Registration | null> {
+    return this.registrationsRepository
+      .createQueryBuilder('registration')
+      .where('registration.activityId = :activityId', { activityId })
+      .andWhere('registration.userId = :userId', { userId })
+      .getOne();
+  }
+
+  private findAttendance(
+    activityId: string,
+    userId: string,
+  ): Promise<AttendanceValidation | null> {
+    return this.attendanceRepository
+      .createQueryBuilder('attendance')
+      .where('attendance.activityId = :activityId', { activityId })
+      .andWhere('attendance.userId = :userId', { userId })
+      .getOne();
   }
 
   async unregister(activityId: string, userId: string): Promise<void> {
