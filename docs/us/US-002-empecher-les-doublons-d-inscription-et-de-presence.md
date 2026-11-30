@@ -2,12 +2,12 @@
 id: US-002
 title: "Empêcher les doublons d'inscription et de présence"
 slug: empecher-les-doublons-d-inscription-et-de-presence
-status: arch
+status: done
 priority: high
 track: backend
 team: [dev-back, tester]
 issue: 23
-owner-agent: architect
+owner-agent: finalizer
 created: 2026-11-30
 updated: 2026-11-30
 related-adrs: []
@@ -214,6 +214,7 @@ _(skipped — backend track)_
 | Back · entités | `backend/src/activities/entities/registration.entity.ts:11`, `attendance-validation.entity.ts:12` | `@Unique` aligné sur l'index de la migration (C3). |
 | Back · activités | `backend/src/activities/activities.service.ts` — `validatePresence` `:232-256`, `bulkAddParticipants` `:258-279`, `register` `:281-308` | Écriture tolérante au doublon concurrent, réponses inchangées (C4). |
 | Back · config | `backend/package.json:75-89` (bloc `jest`) | `moduleNameMapper` `src/*` (C5). |
+| Back · config | `backend/src/database/datasource.ts:18`, `backend/src/app.module.ts:26` | Glob `migrations` excluant les `*.spec.ts` co-localisés (C6, ajout après retour de build). |
 
 Inchangés (vérifiés) : `activities.controller.ts:100-192` (corps de réponse identiques, D2), `getParticipants` (`activities.service.ts:197-212`), `deleteParticipant`/`unregister` (`:214-230`, `:310-314`), `users.service.ts:89-108` (le total devient juste grâce à l'unicité, aucun changement de code), front, `seed.ts` (ne crée ni inscription ni présence). Aucune dépendance, aucune variable d'environnement applicative.
 
@@ -328,6 +329,22 @@ Non-atomicité de la boucle et réponse du contrôleur (`addedUserIds` = liste r
 - `backend/package.json`, bloc `jest` : ajouter `"moduleNameMapper": { "^src/(.*)$": "<rootDir>/$1" }`. Motif : `activities.service.ts:7` importe une **valeur** via `src/…` ; la config Jest actuelle (`rootDir: src`, sans mapping) ne la résout pas (déduit de la config, non exécuté ; les imports `src/…` de `auth.service.ts` sont des types effacés à la compilation).
 - Aucun nouveau script, aucune nouvelle variable d'environnement, `backend/.env.example` inchangé (D6 = A).
 
+#### C6 — Globs de migrations : exclure les specs (retour de build)
+Constat (§6 dev-back) : le glob `migrations/*{.ts,.js}` charge `1796000000000-AddUniqueActivityParticipants.spec.ts` comme une migration. Résultat : `migration:run` / `revert` / `generate` (CLI ts-node sur `src/`) échouent avec `ReferenceError: describe is not defined`. L'erreur vient du §5 initial, qui a placé la spec dans `migrations/`.
+
+Choix dicté par les conventions, sans décision à demander : `TESTING.md:19` impose la spec co-localisée, même nom de base + `.spec.ts`. Le build écarte déjà les specs de la même façon (`tsconfig.build.json` : `"**/*spec.ts"`). La spec **reste donc où elle est**, et ce sont les globs qui excluent les specs. Avantage : la règle reste valable pour toute future spec de migration.
+
+Changement exact (seule la chaîne du glob change) :
+```ts
+// backend/src/database/datasource.ts:18
+migrations: [__dirname + '/migrations/!(*.spec){.ts,.js}'],
+// backend/src/app.module.ts:26
+migrations: [__dirname + '/database/migrations/!(*.spec){.ts,.js}'],
+```
+- Syntaxe extglob prise en charge par `tinyglobby` (moteur de `importClassesFromDirectories`, `node_modules/typeorm/util/DirectoryExportedClassesLoader.js:4,38-39`). Vérifié sur l'arborescence actuelle : le motif renvoie les 4 migrations `.ts` et pas la spec. L'ancien motif renvoyait 5 fichiers.
+- `dist` (application packagée) : aucun `*.spec.js` n'y est produit, comportement inchangé. Les globs `entities` restent tels quels (`*.entity{.ts,.js}` ne correspond à aucune spec).
+- Aucun autre fichier à modifier : la spec, la migration et le texte SQL C1 restent inchangés.
+
 ### Flux
 ```
 POST /register  ×2 simultanés (A, B)
@@ -385,7 +402,8 @@ Outils de simulation (dans les fichiers spec de T2, pas de fichier partagé) :
 - **R2 — D4 limite acceptée** : la présence gardée n'est pas forcément la dernière décision (`validatedAt` jamais mis à jour) ; aucune base réelle à ce jour (§1).
 - **R3 — Course inscription ∥ désinscription du même membre** : relecture vide après doublon → erreur 500 (comme toute erreur base aujourd'hui). Fenêtre de quelques ms, actions du seul membre concerné.
 - **R4 — `down` puis `up` répétés** : peut laisser un index `IDX_<table>_activityId` redondant (inoffensif).
-- **R5 — Écart entité/migration** (C3) non vérifié par `migration:generate`.
+- **R5 — Écart entité/migration** (C3) non vérifié par `migration:generate`. T3 lève ce risque si une base de dev est disponible.
+- **R6 — Glob extglob (C6)** : si un futur outil ou une montée de version de TypeORM ne gère pas `!(…)`, aucune migration ne serait chargée. Dans ce cas, `migration:run` signale « No migrations are pending » au lieu d'échouer, ce qui passe facilement inaperçu. Atténuation : le critère « Done when » de T3 exige que les 4 migrations soient listées (`migration:show`).
 
 ### ADR
 Aucun. D6 = A conserve la pratique existante (unitaires, dépendances simulées) : rien à acter. Contraintes UNIQUE + absorption du doublon : motif standard, pas d'ADR.
@@ -395,15 +413,108 @@ Aucun. D6 = A conserve la pratique existante (unitaires, dépendances simulées)
 |------|-------|--------------------|-------|-----------|
 | T1 | dev-back | `backend/src/database/migrations/1796000000000-AddUniqueActivityParticipants.ts`, `backend/src/database/unique-violation.util.ts`, `backend/src/activities/entities/registration.entity.ts`, `backend/src/activities/entities/attendance-validation.entity.ts`, `backend/src/activities/activities.service.ts`, `backend/package.json` | — | C1–C5 implémentés tels que spécifiés ; `npm run build` + eslint (check) OK ; si une base de dev est disponible : `migration:run` affiche les 2 lignes D5 et `migration:revert` réussit, résultat (ou « non exécuté, pas de base ») consigné en §6 |
 | T2 | tester | `backend/src/activities/activities.service.spec.ts`, `backend/src/database/unique-violation.util.spec.ts`, `backend/src/database/migrations/1796000000000-AddUniqueActivityParticipants.spec.ts` | — (écrit en parallèle sur C1–C5 ; exécution finale après T1) | un test par ligne du tableau « Stratégie de test » ; aucune connexion base ; `npx jest --passWithNoTests` vert |
+| T3 | dev-back | `backend/src/database/datasource.ts`, `backend/src/app.module.ts` | T1, T2 (terminées) | C6 appliqué (chaîne du glob uniquement) ; `npm run build` + eslint OK ; `npx jest --passWithNoTests` toujours vert (74) ; base de dev locale : `migration:show` liste les 4 migrations et pas la spec, `migration:run` affiche les 2 lignes D5, `migration:revert` réussit puis `migration:run` réussit de nouveau, `migration:generate` ne produit aucun écart (R5) ; résultats consignés en §6 |
 
 ## 6. Implementation Notes
-_(pending)_
+
+### dev-back
+**Fichiers (T1)**
+- `backend/src/database/migrations/1796000000000-AddUniqueActivityParticipants.ts` (nouveau) — C1 : dédoublonnage `registrations` puis `attendance_validations` (auto-jointure, `query(sql, undefined, true)`), 2 lignes D5 via `console.log`, 2 `CREATE UNIQUE INDEX` ; `down` = contrôle `information_schema.STATISTICS` → `CREATE INDEX IDX_<table>_activityId` si besoin → `DROP INDEX UQ_…`, ordre `attendance_validations` puis `registrations`. Deux helpers privés (`deleteDuplicates`, `dropUniqueIndex`) pour ne pas dupliquer le SQL.
+- `backend/src/database/unique-violation.util.ts` (nouveau) — C2 : `isUniqueViolation`, `MYSQL_DUPLICATE_ENTRY_CODE`, texte identique au contrat.
+- `backend/src/activities/entities/registration.entity.ts`, `attendance-validation.entity.ts` — C3 : `@Unique('UQ_<table>_activityId_userId', ['activity', 'user'])`.
+- `backend/src/activities/activities.service.ts` — C4 : helpers privés `findRegistration` / `findAttendance` ; `register`, `validatePresence`, `bulkAddParticipants` absorbent `ER_DUP_ENTRY` comme spécifié ; signatures publiques inchangées.
+- `backend/package.json` — C5 : `jest.moduleNameMapper` `^src/(.*)$ → <rootDir>/$1`.
+
+**Commandes**
+- `cd backend; npm run build` → OK (exit 0).
+- `npx eslint "{src,apps,libs,test}/**/*.ts"` → 0 erreur sur les fichiers T1 ; **18 erreurs prettier restantes dans `1796000000000-AddUniqueActivityParticipants.spec.ts`** (fichier du tester, en cours d'écriture au moment du contrôle — non touché).
+- `npx jest --passWithNoTests` (informatif, specs T2 en cours) → 7 suites, 74 tests verts.
+- `npm run migration:run` (base de dev locale `cmdh_intranet`, `localhost:3306`) → **échec avant toute exécution** : `ReferenceError: describe is not defined` dans `…/migrations/1796000000000-AddUniqueActivityParticipants.spec.ts`. Cause : le glob `migrations/*{.ts,.js}` de `datasource.ts:18` charge la spec comme migration (rien n'a été appliqué). Voir « Points d'attention ».
+- Vérification de remplacement sur la même base, via un script jetable hors dépôt (DataSource = options de `AppDataSource`, liste des 4 classes de migration explicite au lieu du glob) :
+  - `up` → `[AddUniqueActivityParticipants] registrations: 0 duplicate row(s) deleted` / `[AddUniqueActivityParticipants] attendance_validations: 0 duplicate row(s) deleted` ; index `UQ_registrations_activityId_userId` et `UQ_attendance_validations_activityId_userId` (`activityId`, `userId`) créés ; MySQL a bien supprimé les index implicites `FK_cb795…` / `FK_b021…` (cas prévu par C1 `down`).
+  - `down` → OK : `IDX_<table>_activityId` recréés puis UQ supprimés, aucune erreur 1553.
+  - Dédoublonnage sur données réelles (inserts de doublons + `deleteDuplicates` dans une transaction **annulée**, aucune trace laissée) : couple à 3 lignes → seule la plus récente reste ; égalité de date → plus grand `id` gardé ; `userId` NULL ×2 → les 2 conservées ; présence « présent » puis « absent » → « absent » gardée ; compte rendu `3` / `1` (`affectedRows` compte chaque ligne une seule fois même si elle joint plusieurs lignes « meilleures »).
+  - État final de la base de dev : migration 1796… **non appliquée** (comme avant), avec `IDX_registrations_activityId` / `IDX_attendance_validations_activityId` à la place des index FK implicites (R4, inoffensif).
+- `migration:generate` (écart entité/migration, R5) : non exécuté en T1, bloqué par le même problème de glob → fait en T3 (ci-dessous).
+
+**Fichiers (T3, C6)** — seule la chaîne du glob `migrations` change :
+- `backend/src/database/datasource.ts:18` → `'/migrations/!(*.spec){.ts,.js}'`.
+- `backend/src/app.module.ts:26` → `'/database/migrations/!(*.spec){.ts,.js}'`.
+
+**Commandes (T3)**
+- `npm run build` → OK. `npx eslint "{src,apps,libs,test}/**/*.ts"` → 0 erreur (les erreurs prettier de la spec T2 ont été corrigées entre-temps). `npx jest --passWithNoTests` → 7 suites, 74 tests verts.
+- `migration:show` → 4 migrations listées (`CreateInitialSchema…`, `AddRefreshTokenFields…`, `AllowNullUserPassword…`, `AddUniqueActivityParticipants1796000000000` en attente), spec absente.
+- `npm run migration:run` → OK, les 2 lignes D5 : `[AddUniqueActivityParticipants] registrations: 0 duplicate row(s) deleted` / `[AddUniqueActivityParticipants] attendance_validations: 0 duplicate row(s) deleted`, puis les 2 `CREATE UNIQUE INDEX`.
+- `npm run migration:revert` → OK (contrôle STATISTICS puis `DROP INDEX UQ_…`, `attendance_validations` puis `registrations`). Ici pas de `CREATE INDEX IDX_…` car ces index restaient du contrôle T1 (R4). Puis `npm run migration:run` → OK, mêmes 2 lignes D5.
+- `migration:generate <%TEMP%>/Gap --dryrun` (aucun fichier écrit, vérifié) → **aucune instruction sur `UQ_registrations_activityId_userId` / `UQ_attendance_validations_activityId_userId`** : les entités C3 et la migration C1 sont alignées (R5 levé). Écart restant, **antérieur à US-002 et hors périmètre** (entités non touchées) : `activities.createdById` (`varchar(255)` côté entité vs `varchar(36)` + FK `FK_579056df…` en base) et `users.active` (défaut `0` vs `1`). À traiter dans une issue séparée.
+- Un 1ᵉʳ passage de `generate` proposait aussi `DROP INDEX IDX_<table>_activityId` (restes T1/R4). Je les ai supprimés à la main (`typeorm query "DROP INDEX IDX_<table>_activityId ON <table>"`, sans risque : l'index UQ couvre `activityId` pour la FK). Le 2ᵉ passage ne montre plus que l'écart ci-dessus.
+
+**État laissé de la base de dev** : les 4 migrations sont appliquées (1796… incluse) et les index de `registrations` / `attendance_validations` sont identiques à ceux d'une chaîne de migrations neuve (PK, FK `userId`/`validatedById`, `UQ_<table>_activityId_userId`, sans `IDX_…` redondant). Données inchangées (0 doublon supprimé).
+
+**Écarts vs §5** : aucun fonctionnel. Mise en forme : le SQL du `DELETE` est écrit sur plusieurs lignes dans un template string (les tests textuels doivent normaliser les espaces, comme prévu en §5).
+
+**Points d'attention (relecteur / testeur / architecte)**
+- ~~Bloquant pour l'exploitation : la spec de migration était chargée comme migration par le CLI~~ → résolu par C6 (T3) : les globs excluent `*.spec`, les commandes de migration sont vérifiées ci-dessus.
+- `revert` puis `run` répétés peuvent laisser un `IDX_<table>_activityId` redondant (R4). Je l'ai constaté puis nettoyé sur la base de dev ; c'est inoffensif ailleurs.
+- `register` : relecture vide après doublon → l'erreur d'origine est relancée (R3).
+- `validatePresence` / `bulkAddParticipants` : toute erreur non-doublon de `save` est relancée telle quelle.
 
 ## 7. Test Report
-_(pending)_
+
+**Tester — T2 · write (+ final run after T1 was on disk)**
+
+**Test files** (unit tests only, no database, D6 = A):
+- `backend/src/activities/activities.service.spec.ts`: 22 tests. In-memory fake repositories with a unique key `(activityId, userId)` play the role of the C1 index. A 2-slot barrier on the first two `getOne()` calls forces the race in the same way on every run. `Date.now` is mocked (no real clock).
+- `backend/src/database/unique-violation.util.spec.ts`: 9 tests (C2).
+- `backend/src/database/migrations/1796000000000-AddUniqueActivityParticipants.spec.ts`: 16 tests. Uses a fake `QueryRunner` and a spy on `console.log`, and checks the normalised SQL text (C1) and the `@Unique` metadata on the entities (C3).
+
+**Command**: `cd backend; npx jest --passWithNoTests`
+**Result** (observed 2026-11-30 after T1 was on disk): 7 suites, **74 passed / 0 failed / 0 skipped**. My 3 files have 47 tests and all pass. The other 27 tests are the existing suites, which still pass. `npx eslint` reports no issues in the 3 spec files.
+
+**Scenario → test mapping** (§2 / table "Stratégie de test")
+| Scénario §2 | Test |
+|---|---|
+| Deux demandes d'inscription simultanées | service › register › `two simultaneous registrations create one row and both return the same registration` (barrier; `save` called 2×, 1 row, same `id`/`registeredAt`) |
+| Inscription répétée | service › register › `a repeated registration returns the original one untouched, without writing` |
+| Refus d'inscription inchangés | service › register › `refuses a past activity with 400 "The registration deadline has passed." …` and `still refuses (400) an activity that does not require registration` |
+| Deux validations simultanées | service › validatePresence › `two simultaneous validations create one row marked present, both succeed` |
+| Validation + invalidation simultanées | service › validatePresence › `simultaneous true then false` / `false then true` (1 row; the loser runs `update(AttendanceValidation).set({ isPresent })` on `(activityId, userId)`; final value = the loser's value) |
+| Ajout groupé ∥ validation individuelle | service › bulkAddParticipants › `bulk add wins the race …` and `individual validation wins the race …` |
+| Personne listée deux fois | service › bulkAddParticipants › `a person listed twice is looked up and saved once, as present` |
+| Ajout groupé ne modifie pas « absent » | service › bulkAddParticipants › `leaves an existing "absent" attendance untouched` |
+| Points comptés une fois | **No dedicated test** (strategy table). This follows from the uniqueness rule, and `users.service.ts:89-108` is unchanged. It is covered indirectly by the CREATE UNIQUE INDEX and `@Unique` tests. D6 = A limit. |
+| Migration : inscription la plus récente / même date | migration › up › `deletes older registrations of a same couple, keeping the latest registeredAt and one row on ties` |
+| Migration : présence même valeur / contradictoire / même date | migration › up › `deletes older attendance validations … by validatedAt, regardless of isPresent, one row on ties` |
+| Dédoublonnage n'affecte pas les autres couples | migration › up › `never deletes without the self-join on the couple` |
+| Base sans doublon inchangée | migration › up › `emits only the 2 DELETEs then the 2 CREATE UNIQUE INDEX, in order, and no other statement` |
+| Compte rendu 2 / 1 | migration › D5 › `logs 2 for registrations and 1 for attendance validations` (+ `logs each table right after its own DELETE …`) |
+| Compte rendu 0 / 0 | migration › D5 › `logs 0 for both tables when nothing was deleted` and `logs 0 when the driver result has no affected count` |
+| Base vierge | migration › D5 › `on an empty database reports 0 / 0 then creates both unique indexes without error` |
+| Base refuse tout doublon | migration › up › exact `CREATE UNIQUE INDEX` text after the DELETEs + migration › entity metadata › `Registration` / `AttendanceValidation declares @Unique(...) on activity + user` |
+| Désinscription puis réinscription | service › register › `unregister removes registration and attendance, then re-registration creates a new row` |
+| `down` (C1) | migration › down › 4 tests: FK index recreated when no other index is found, then the unique index is dropped, attendance_validations first; only the drop when another index exists; the decision is made per table; no DML |
+| Technical: `isUniqueViolation` and non-duplicate errors rethrown | util spec (9 tests); service: FK error and plain `Error` rethrown unchanged in `register`, `validatePresence` and `bulkAddParticipants`; duplicate with an empty re-read → original error rethrown (R3); duplicate absorbed in `bulkAddParticipants` with no UPDATE |
+
+**Coverage delta**: before, none of the 3 touched files had a spec (0%). Now, with `--coverage` limited to `activities.service.ts`, `unique-violation.util.ts` and the migration, the three files together reach 61.6% statements, 58.1% branches and 60.5% lines. The figure is pulled down by methods of `activities.service.ts` that US-002 does not touch. All C4 branches (`register`, `validatePresence`, `bulkAddParticipants`, `find*`), C2 and C1 `up`/`down` are run by at least one test.
+
+**Not proven by these tests** (D6 = A, R1): that MySQL really enforces the indexes, how InnoDB actually locks and makes rows visible, how the multi-table `DELETE` behaves on real data, and that the entities and the migration match (`migration:generate`). The race tests check the application logic against a store that refuses duplicates. They do not check the database itself.
 
 ## 8. Review Findings
-_(pending)_
+Reviewer: Bernadette · 2026-11-30 · scope: uncommitted diff on `feature/23-contraintes-unique-inscriptions` (9 modified + 5 untracked files) + code around each hunk.
+
+- 🟢 NIT — Insecure design / Performance (already in the code, not added by US-002): the bulk-add body `{ userIds?: string[] }` has no class-validator DTO (contrary to CONVENTIONS.md:13), no size limit and no UUID check. The loop does 2 database round-trips per distinct id, one after another. The diff only adds the `new Set` de-duplication.
+  File: backend/src/activities/activities.controller.ts:150-151, backend/src/activities/activities.service.ts:274 · Impact: a user with `ATTENDANCE_VALIDATE` can send a very large list and keep a connection busy for a long time. A string `userIds` is iterated character by character, as before. · Fix: in a separate issue, add a `BulkAddParticipantsDto` (`@IsArray`, `@ArrayMaxSize`, `@IsUUID('all', { each: true })`). Out of scope here (§3 keeps the bulk-add response unchanged). · Owner: business-analyst (new issue)
+
+Verified, nothing to report:
+- **Secrets**: none in the added lines (service, util, migration, entities, 3 specs, configs, docs).
+- **Injection**: the migration builds SQL only from constant table and column names (`AddUniqueActivityParticipants.ts:9-13,25-26`). `information_schema` is queried with bound parameters (`:62-68`). The service only uses bound query-builder parameters (`activities.service.ts:258-264,328-344`).
+- **Access control / information exposure**: routes, guards and responses are unchanged (`activities.controller.ts:101-192`). `ER_DUP_ENTRY` is never shown to the user (D2). Other errors are rethrown unchanged (`activities.service.ts:256,287,316`) and go through the existing filter.
+- **Concurrency vs C4**: each write runs in its own transaction (no outer transaction). The losing insert waits for the winner's lock, then gets `ER_DUP_ENTRY`. The re-read or `UPDATE` afterwards runs in a new statement and sees the committed row (`activities.service.ts:255-264,286-288,315-320`). No multi-row transaction, so no deadlock cycle. Empty re-read in `register` → original error rethrown (R3, accepted).
+- **Data integrity of the migration**: a row is deleted only if a better row exists for the same non-NULL couple. Order: date, then `id`; it is strict, so exactly one row stays per couple (`AddUniqueActivityParticipants.ts:37-45`). Couples with NULL in `activityId` or `userId` are kept. `registeredAt` / `validatedAt` are `datetime(6) NOT NULL` (`CreateInitialSchema.ts:27,30`), so a NULL date cannot block the deletion. Since D4 ignores `isPresent`, the deletion follows D3/D4. It was run on the dev DB (§6): 3 rows → 1, tie handled, NULLs kept, compte rendu 3 / 1. `down` handles the FK index that MySQL drops silently (`:55-77`). R4 is harmless.
+- **Gherkin ↔ diff**: all 21 scenarios map to code and to the §7 tests. The limits (points scenario, real database) are accepted in D6 / R1 and mitigated by the manual run/revert/generate on the dev DB (§6).
+- **Performance**: no extra query on the normal path. Only the request that loses the race does one more. The `(activityId, userId)` index serves the per-couple lookups. The migration self-join runs with the app stopped, at intranet volumes.
+- **Conventions / config**: relative import as in the code around it. Migration naming as in CONVENTIONS.md:15. The migration globs are the only ones in the repo (`datasource.ts:18`, `app.module.ts:26`). The extglob risk is documented (R6, CONVENTIONS.md). The Jest `moduleNameMapper` is config only, with no dependency change. No new ADR is needed.
+- **Size**: about 200 lines of production code plus 3 specs — reviewable. No scope creep.
 
 ## 9. Decisions
 - D1 · 2026-11-30 · Branche de base — chosen: `develop` (branche et PR basées sur `develop` au lieu de `main`) · options: — · asked by: factory · decided by: user
@@ -419,3 +530,9 @@ _(pending)_
 - 2026-11-30 — business-analyst: §1–3 written (21 scenarios), track backend proposed, team dev-back + tester → spec
 - 2026-11-30 — architect: §5 tech design + work breakdown (T1 dev-back, T2 tester, 1 wave), TESTING.md updated (D6) → arch
 - 2026-11-30 — factory: plan gate approved (D7)
+- 2026-11-30 — tester: T2, 3 spec files (47 tests), §7 written; `npx jest --passWithNoTests` → 74 passed / 0 failed
+- 2026-11-30 — architect: back-route from build (dev-back BLOCKED, migration CLI loads the co-located spec) → C6 + T3 (dev-back, migration globs exclude `*.spec`), R6; spec kept in place per TESTING.md:19
+- 2026-11-30 — dev-back: T1 (C1–C5) + T3 (C6) implemented; migration run/revert/generate verified on local dev DB
+- 2026-11-30 — factory: integration check — backend build ✓, eslint ✓, jest 74/74 ✓, front build ✓, front test 7/7 ✓ → dev
+- 2026-11-30 — security-perf-reviewer: §8 written, verdict DONE (1 🟢 pre-existing: unbounded bulk-add list) → reviewed
+- 2026-11-30 — finalizer: paper trail audited, SECURITY-DEBT.md SD-001–SD-007, INDEX.md refreshed, README §4.5/§4.6 → done
