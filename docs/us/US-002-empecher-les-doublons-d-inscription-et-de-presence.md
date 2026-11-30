@@ -359,7 +359,7 @@ Migration (app arrêtée) : DELETE doublons reg. → log n → DELETE doublons p
 - **Sécurité** : aucune surface nouvelle ; l'erreur de doublon n'est jamais exposée (D2). Les autres erreurs base gardent leur traitement actuel (`AllExceptionsFilter`).
 - **Performance** : 0 requête ajoutée sur le chemin normal ; +1 requête seulement pour la demande perdante. L'index `(activityId, userId)` sert aussi les lectures par couple et par activité (`:58-65`, `:106-112`, `:200-204`).
 - **Observabilité** : compte rendu D5 sur la sortie de `migration:run`. Pas de nouveau log applicatif (doublon absorbé = comportement nominal).
-- **Exploitation** : les DDL MySQL valident implicitement la transaction de migration → appliquer la migration **application arrêtée** ; en cas d'échec de l'étape 3 (doublon inséré entre-temps), relancer : la migration est rejouable (dédoublonnage idempotent).
+- **Exploitation** : les DDL MySQL valident implicitement la transaction de migration → appliquer la migration **application arrêtée**. En cas d'échec, inspecter les index déjà créés avant toute reprise : le dédoublonnage est idempotent, mais les `CREATE UNIQUE INDEX` ne le sont pas. Si le premier index a été créé, une simple relance échoue sur son nom déjà existant ; une intervention sur l'état partiel est nécessaire, en conservant les index requis par les clés étrangères.
 
 ### Stratégie de test — D6 = A : unitaires seuls, base simulée
 Aucune base réelle dans les tests (`npx jest --passWithNoTests` suffit). Motif existant : `Test.createTestingModule` + `getRepositoryToken(...)` avec dépôts `jest.fn()` (`users.service.spec.ts:57-71`).
