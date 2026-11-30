@@ -100,7 +100,7 @@ export class ProfileComponent {
       .updateEmail(this.emailControl.value)
       .pipe(finalize(() => this.isSavingEmail.set(false)))
       .subscribe({
-        next: (updatedUser) => {
+        next: () => {
           // this.authService.setUser(this.mergeUser(user, updatedUser));
           this.emailSuccessMessage.set('Adresse email mise a jour avec succes.');
         },

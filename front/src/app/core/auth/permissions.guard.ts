@@ -3,9 +3,9 @@ import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from './auth.service';
 import { Permission } from './permissions.type';
 
-type RoutePermissionsData = {
+interface RoutePermissionsData {
   permissions?: Permission[];
-};
+}
 
 export const permissionsGuard: CanActivateFn = (route) => {
   const authService = inject(AuthService);

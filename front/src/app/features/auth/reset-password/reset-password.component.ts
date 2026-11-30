@@ -132,7 +132,7 @@ export class ResetPasswordComponent {
 
   private updatePasswordStrength(password: string): void {
     let score = 0;
-    let text = '';
+    let text: string;
 
     if (!password) {
       this.passwordStrengthIndicator.set({ score: 0, text: '' });
@@ -143,7 +143,7 @@ export class ResetPasswordComponent {
     if (/[a-z]/.test(password)) score++;
     if (/[A-Z]/.test(password)) score++;
     if (/[0-9]/.test(password)) score++;
-    if (/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) score++;
+    if (/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) score++;
 
     if (score <= 1) {
       text = 'Faible';
