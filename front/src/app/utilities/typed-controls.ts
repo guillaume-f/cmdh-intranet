@@ -18,7 +18,7 @@ import { FormControl, FormGroup } from '@angular/forms';
  * ```
  */
 export type TypedControlsOf<T> = {
-    [K in keyof T]: FormControl<T[K] | null>;
+  [K in keyof T]: FormControl<T[K] | null>;
 };
 
 /**
@@ -57,5 +57,5 @@ export type TypedControlsOf<T> = {
  * ```
  */
 export type NestedTypedControlsOf<T, Groups extends keyof T = never> = {
-    [K in keyof T]: K extends Groups ? FormGroup<TypedControlsOf<T[K]>> : FormControl<T[K] | null>;
+  [K in keyof T]: K extends Groups ? FormGroup<TypedControlsOf<T[K]>> : FormControl<T[K] | null>;
 };

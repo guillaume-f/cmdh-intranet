@@ -8,4 +8,4 @@ export type Permission =
   | 'registration:read'
   | 'registration:delete'
   | 'attendance:validate'
-  | 'user:manage'
+  | 'user:manage';
