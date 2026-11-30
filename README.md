@@ -93,4 +93,7 @@ Il n'y a pas d'auto-inscription : **seul un admin (CA) crée les comptes**.
 - **Langue** : interface en français.
 - **Usage mobile** : inscriptions et consultation probablement faites depuis un smartphone → interface responsive.
 
-Architecture et stack actuelles : [docs/codebase/](docs/codebase/).
+## 7. Développement
+
+- Application web (front) : installation, lancement, tests, vérification du code et du format : voir [front/README.md](front/README.md).
+- Architecture et stack actuelles : [docs/codebase/](docs/codebase/).

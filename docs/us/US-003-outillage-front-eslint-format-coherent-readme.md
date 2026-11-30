@@ -2,12 +2,12 @@
 id: US-003
 title: "Outillage front : ESLint, format cohérent, README"
 slug: outillage-front-eslint-format-coherent-readme
-status: arch
+status: done
 priority: medium
 track: backend
 team: [dev-front, tester]
 issue: 39
-owner-agent: architect
+owner-agent: finalizer
 created: 2026-11-30
 updated: 2026-11-30
 related-adrs: [ADR-0001]
@@ -403,10 +403,97 @@ Points pour le relecteur et le testeur :
 - `npm test` (`ng test`) tourne en mode surveillance dans un terminal interactif ; le README le précise et donne `npx ng test --watch=false` pour une exécution unique.
 
 ## 7. Test Report
-_(pending)_
+
+**Tester — T2 · 2026-11-30**, sur `a9880f1` (branche `feature/39-outillage-front-eslint-format-readme`), dans `front/`. Environnement : Node 26.13.1, npm 11.20.0, Windows (`core.autocrlf=true`, copie de travail en CRLF).
+
+**Fichiers de test** : `front/src/app/features/users/user-edit/user-edit.component.spec.ts`, seul `*.spec.ts` du front. Il est **non modifié** : `npx eslint <spec>` sort avec 0, et `npx prettier --check --end-of-line auto <spec>` aussi. Aucun nouveau test unitaire (§3).
+
+**Commandes et résultats observés**
+
+| Commande | Résultat |
+|---|---|
+| `npm run lint` (code livré) | exit 0, aucune sortie : 0 erreur, 0 avertissement |
+| `npm run format:check` (code livré) | exit 0, « All matched files use Prettier code style! » |
+| `npm run build` | exit 0. Avertissements : budget initial dépassé de 17,62 kB (517,62 kB) et `dayjs` en CommonJS. **Antérieurs à l'US** : la base `5d3e164`, extraite par `git archive` dans `%TEMP%` puis construite, donne exactement 517,62 kB et le même avertissement |
+| `npx ng test --watch=false` | exit 0, 1 fichier, **7 passed / 0 failed / 0 skipped** |
+| `npm run test` (hors TTY) | exit 0, 7/7. Vitest ne passe pas en mode surveillance sans terminal interactif |
+| `npm run start` | serveur prêt sur `http://localhost:4200/` ; `GET /` → 200 (`<app-root>`), `GET /assets/i18n/fr.json` → 200. Lancé avec `-- --no-hmr`, puis arrêté ; port 4200 libéré |
+| `npm run watch` | build `development` OK, « Watch mode enabled », sortie `dist/front`, puis arrêté |
+
+**Injections temporaires** : un dossier neuf `front/src/app/zz-tmp-us003/`, non suivi par git, a reçu les fichiers ci-dessous. Il a été supprimé ensuite, et aucun fichier suivi n'a été touché. Pour savoir si une commande modifie des fichiers, j'ai comparé les empreintes SHA-1 de tous les fichiers de `front/` (hors `node_modules`, `.angular`, `dist`) avant et après.
+- `tmp-ts-error.ts` : `value: any`.
+- `tmp-tpl.component.ts` et `tmp-tpl.component.html` : `<img src="x" />` dans un template externe.
+- `tmp-inline.component.ts` : `<img src="x" />` dans un template inline.
+- `tmp-fixable.ts` : `let y = 1;` jamais réaffecté.
+- `tmp-bad-format.ts` : guillemets doubles, pas de `;`, espaces et indentation irréguliers.
+
+**Scénario → preuve**
+
+| # | Scénario (§2) | Résultat | Preuve |
+|---|---|---|---|
+| 1 | Qualité disponible et verte | ✅ | `npm run lint` → exit 0, aucune sortie |
+| 2 | Erreur dans un `.ts` | ✅ | exit 1. Sortie : `tmp-ts-error.ts` `1:33 error Unexpected any… @typescript-eslint/no-explicit-any` |
+| 3 | Erreur dans un template `.html` | ✅ | exit 1. Sortie : `tmp-tpl.component.html` `2:3 error <img/> element must have a text alternative @angular-eslint/template/alt-text`. En plus, template inline : `tmp-inline.component.ts` `5:14` même règle (processeur `processInlineTemplates` actif) |
+| 4 | `lint` ne modifie aucun fichier | ✅ | avec `prefer-const` corrigeable présent (`tmp-fixable.ts 2:7`, « 1 error … potentially fixable »), aucune empreinte modifiée après `npm run lint` (0 fichier) |
+| 5 | `lint:fix` corrige ce qui peut l'être | ✅ | un seul fichier modifié (`tmp-fixable.ts` : `let y` → `const y`). Le `npm run lint` suivant ne signale plus `prefer-const` ; seules les 3 erreurs non corrigeables restent (exit 1, comme attendu) |
+| 6 | Règle rétrogradée = avertissement documenté | ✅ (cas vide) | aucune règle rétrogradée. `eslint.config.mjs` ne contient ni `'warn'` ni `'off'`, il n'y a aucun `eslint-disable` dans `src/`, et `lint` donne 0 avertissement. Rien à documenter, aucune désactivation |
+| 7 | Format disponible et vert sur tout le front | ✅ | `format:check` → exit 0. Couverture vérifiée avec `prettier.getFileInfo` sur les 100 fichiers suivis de `front/` : 94 contrôlés. Seul `package-lock.json` est ignoré (§5). Les 5 autres n'ont pas de parseur Prettier (`.editorconfig`, `.gitignore`, `.prettierignore`, `favicon.ico`, `logo-retina.png`). Aucun fichier source n'est exclu. Les fichiers CRLF passent (`--end-of-line auto`) |
+| 8 | Fichier mal formaté signalé, non modifié | ✅ | exit 1. Sortie : `[warn] src/app/zz-tmp-us003/tmp-bad-format.ts`. Aucune empreinte modifiée (0 fichier) |
+| 9 | `format` rend le fichier conforme | ✅ | `npm run format` : seul `tmp-bad-format.ts` est réécrit (`import { Component } from '@angular/core';` …), tous les autres fichiers sont `(unchanged)`. Le `format:check` suivant sort avec 0 |
+| 10 | Style homogène `auth.guard.ts` | ✅ | lecture : `;` en fin d'instruction, guillemets simples, indentation de 2 espaces, aucun alignement manuel |
+| 11 | Comportement inchangé | ✅ | build OK, 7/7 tests. Taille du bundle initial identique à la base (517,62 kB). Les JSON de config et l'i18n (`src/assets/i18n/fr.json`, `auth/fr.json`, `angular.json`, `tsconfig*.json`, `.postcssrc.json`) sont **sémantiquement identiques** à la base (`assert.deepStrictEqual`). Le contrôle des 4 corrections de code repose sur la relecture du diff et sur §6 (équivalence des regex vérifiée par T1). La comparaison octet par octet des `dist/` n'est pas probante (fins de ligne, hachages des chunks) et n'est pas retenue |
+| 12 | Scripts existants inchangés | ✅ | `package.json` : `ng`, `start`, `build`, `watch`, `test` gardent leur valeur d'origine. Exécution bornée de `start`, `build`, `watch` et `test` OK (tableau ci-dessus) |
+| 13 | README pour nouvel arrivant | ✅ | en français. Contient : prérequis (Node, npm, API), `npm ci`, les commandes `start`/`build`/`test`/`lint`/`lint:fix`/`format`/`format:check`, la configuration de `apiUrl` dans `src/environments/` (valeurs conformes aux fichiers, `fileReplacements` présent dans `angular.json`), et un lien `../docs/codebase/` dont la cible existe |
+| 14 | README sans commande absente | ✅ | commandes extraites du README : `npm ci`, `npm start`, `npm test`, `npm run build\|watch\|lint\|lint:fix\|format\|format:check`, `npx ng test --watch=false`. Toutes existent (scripts de `package.json`, cible `test` d'`angular.json`) ; ni `ng e2e` ni `ng generate`. Sortie `dist/front/` confirmée par le build |
+
+**Nettoyage** : dossier temporaire supprimé, ainsi que `%TEMP%\us003-base` (la jonction `node_modules` a été retirée avec `rmdir` avant, et `front/node_modules` est intact). `git status --porcelain --untracked-files=all` était **vide** avant la rédaction de ce §7. Aucune écriture git.
+
+**Couverture** : sans objet. Aucun test unitaire ajouté ou modifié ; l'US ne contient que de l'outillage.
+
+**Défauts produit** : aucun.
 
 ## 8. Review Findings
-_(pending)_
+
+**Relecteur sécurité & performance — 2026-11-30**, diff `origin/develop...HEAD` (407eafe, 8b5864f, 7221f83, a9880f1) + copie de travail (§7 seul).
+
+Points de risque du §5, contrôlés :
+- **Regex (×2)** : `front/src/app/features/auth/reset-password/reset-password.component.ts:146` et `front/src/app/services/form-validators.service.ts:21`. Littéraux sans drapeau `u`/`v` : dans une classe, `[` et `/` non échappés sont littéraux, `\-` reste échappé, `\]` et `\\` sont conservés. Ensemble accepté identique (cohérent avec le test exhaustif 0–0xFFFF du §6). Aucun effet sur la force du mot de passe exigée.
+- **`let text: string;`** (`reset-password.component.ts:135`) : lu seulement à la ligne 160, après un `if/else if/else` dont les 5 branches l'affectent ; la branche `!password` sort avant (`:139`). Affectation définie garantie par `tsc` (build vert).
+- **Commit B (mise en forme)** : relu en `git show -w`. Uniquement blancs, `;`, guillemets, virgules finales, `m =>` → `(m) =>`, retours à la ligne. `[attr.aria-describedby]` (`reset-password.component.html:69-73`) : retirer les parenthèses autour de `a && b ? x : y` ne change rien (`&&` est prioritaire sur `?:`). `src/index.html` : `<meta />`, `<base />`, `<link />` sont des éléments vides en HTML, la barre est ignorée par le parseur. `fr.json` ×2 : espace final et fin de ligne seulement (égalité sémantique vérifiée en §7). `style` multi-lignes : CSS équivalent.
+- **`front/eslint.config.mjs`** : conforme au contrat §5 ; `allowList: ['label']` complète les valeurs par défaut (preuve §6) ; aucun `'off'`, aucun `'warn'`, aucun `eslint-disable` (§7 #6).
+- **Scripts** (`front/package.json:10-13`) : `lint` sans `--fix`, `format:check` en `--check`, `--end-of-line auto` dans les deux scripts Prettier ; scripts existants `:5-9` inchangés.
+- **README** (`front/README.md`) : commandes toutes présentes dans `package.json`/`angular.json`, `apiUrl` conformes à `src/environments/`, pas de `ng e2e`.
+- **Secrets** : aucun sur les lignes ajoutées. **Sécurité** : dépendances de développement seulement, hors bundle ; `resolved` du verrou tous sur `registry.npmjs.org`. Audit CVE laissé au mainteneur (en parallèle). **Performance** : sans objet à l'exécution ; build identique (517,62 kB, §7).
+- **Pre-PR** : diff conforme aux 14 scénarios ; taille hors limite acceptée par D2, commits séparés lisibles.
+
+- 🟢 NIT — Docs : `docs/codebase/STACK.md` cite des lignes de `front/package.json` décalées par l'ajout des scripts et dépendances (`:39` → `:46` TypeScript, `:12` → `:16` packageManager, `:14-19` → `:18-23` Angular, `:22,24-25,27` → `:26,28-29,31` PrimeNG, `:23` → `:27` dayjs).
+  File: docs/codebase/STACK.md:4 (et :6, :24, :25, :28) · Impact: références trompeuses pour le prochain lecteur, aucun effet sur le code · Fix: mettre à jour les numéros de ligne (ou les retirer au profit du nom du paquet) dans ce PR ou au prochain passage sur STACK.md · Owner: dev-front
+
+### Maintenance
+
+**Leonard (mainteneur) — 2026-11-30**, `front/package.json` et `front/package-lock.json`, diff `origin/develop` → copie de travail. Outils : `npm audit` (arbre installé) et `npm audit --package-lock-only` (verrou d'`origin/develop`, extrait dans `%TEMP%` puis supprimé), `npm outdated`, `npm view … dist-tags|peerDependencies|engines|deprecated`, `npm ls`, comparaison par script des entrées `packages` des deux verrous.
+
+**Contenu du diff du verrou (vérifié)** :
+- `lockfileVersion` 3 des deux côtés.
+- **92 paquets ajoutés**, tous `dev: true` (aucun dans `dependencies`, donc rien dans le bundle), tous résolus sur `https://registry.npmjs.org/`, tous avec `integrity`, **aucun `hasInstallScript`**. Licences : MIT, ISC, Apache-2.0, BSD-2/3-Clause, BlueOak-1.0.0 (toutes permissives).
+- **1 paquet modifié** : `brace-expansion` 5.0.5 → 5.1.2 (transitif, sort de la plage vulnérable).
+- 0 paquet retiré. Seules autres modifications : `devDependencies` de la racine (les 4 ajouts de l'ADR-0001) et le drapeau `optional` retiré sur `is-glob` / `is-extglob` (ils ne sont plus seulement optionnels, car `glob-parent`, utilisé par `eslint`, en dépend). **Aucun changement inattendu.**
+- Versions installées = versions de l'ADR-0001 : `eslint` 10.16.0, `@eslint/js` 10.0.1, `angular-eslint` 21.4.0 (+ `@angular-eslint/*` 21.4.0), `typescript-eslint` 8.74.0 (+ `@typescript-eslint/*` 8.74.0). `npm ls` : une seule instance d'`eslint` (dédupliquée), sans conflit de pairs.
+
+**Audit** : 51 vulnérabilités après (2 faibles, 25 modérées, 21 hautes, 3 critiques), contre 52 sur le verrou d'`origin/develop` (22 hautes). Les noms vulnérables sont identiques, moins `brace-expansion`. Les 3 copies imbriquées de `minimatch` 11.0.9 ajoutées sous `eslint`, `@eslint/config-array` et `@typescript-eslint/typescript-estree` sont **hors** de la plage signalée (`7.0.0 - 11.0.0`, nœud unique `node_modules/minimatch`, antérieur). Les chiffres de dev-front (§6) sont confirmés.
+
+| Gravité | Constat | Preuve |
+|---|---|---|
+| 🟡 → ✅ corrigé (D-mainteneur = A, 2026-11-30) | **Dérive de `STACK.md`** : les numéros de ligne cités en preuve étaient justes sur `origin/develop`, mais cette US les a décalés. Pour `front/package.json`, c'est l'ajout des 4 scripts et des 4 dépendances : `:39` (TypeScript) → `:46` ; `:12` (packageManager) → `:16` ; `:14-19` (Angular) → `:18-23` ; `:22,24-25,27` (themes, primeicons, primeng, tailwindcss-primeui) → `:26,28-29,31` ; `:23` (dayjs) → `:27`. Pour les fichiers reformatés par Prettier : `front/angular.json:75` (`unit-test`) → `:73` et `front/tsconfig.spec.json:7-9` → `:7`. `front/angular.json:17` reste juste. **Correction appliquée** sur choix de l'utilisateur (option A) : les 7 références sont corrigées dans `docs/codebase/STACK.md` uniquement. Chaque référence `front/*.json:N` du fichier a été relue par script et pointe sur la bonne ligne. | `docs/codebase/STACK.md:4,6,24-25,28,29` ; `front/package.json:16,18-23,26-31,46` ; `front/angular.json:17,73` ; `front/tsconfig.spec.json:7` |
+| 🟢 NOTE | `angular-eslint` 21.4.0 a une majeure de retard sur `latest` (22.8.0). C'est voulu : son pair `@angular/cli >= 21.0.0 < 22.0.0` l'aligne sur Angular 21 (ADR-0001, suivi n° 3). Les 3 autres paquets sont sur `latest`. | `npm outdated`, `npm view angular-eslint@21.4.0 peerDependencies` |
+| 🟢 NOTE | Aucun paquet ajouté n'est déprécié : les 92 paquets ajoutés et `brace-expansion` 5.1.2 ont été vérifiés un par un avec `npm view <nom>@<version> deprecated`. `eslint` 10 est la ligne `latest` ; la 9 est passée en `maintenance` (9.39.5). | `npm view` |
+| 🟢 NOTE | Dérive ESLint 10 (front) / 9 (backend), documentée comme dette dans ADR-0001 et `STACK.md:19,30`. Ce n'est pas une nouvelle dérive. | `docs/adr/0001-eslint-front-angular-eslint.md` |
+| 🟢 NOTE | Moteur Node : `eslint` 10.16.0 exige `^20.19.0 \|\| ^22.13.0 \|\| >=24`, ce qui est cohérent avec le README. L'installation a été faite avec npm 11.20.0 alors que `packageManager` épingle `npm@10.8.2` ; le verrou reste en v3, donc compatible npm 10. Je n'ai pas vérifié `npm ci` avec npm 10.8.2. | `front/package.json:16`, §6 |
+| 🟢 NOTE (hors périmètre) | Les 51 vulnérabilités existantes (dont 3 critiques : `piscina`, `proxy-addr`, `tar`, et des XSS dans `@angular/compiler`/`core`) viennent de la chaîne Angular, Vite et Vitest. Elles ne sont pas corrigées ici, comme demandé ; une issue séparée est à prévoir (§5 Sécurité, §6). | `npm audit` |
+
+🔴 BLOCKER : aucun. Aucun risque accepté.
+
+**Ré-audit après correction (2026-11-30)** : `npm audit` donne toujours 51 vulnérabilités (2 faibles, 25 modérées, 21 hautes, 3 critiques), toutes antérieures. Le verrou et `package.json` n'ont pas changé ; seul `docs/codebase/STACK.md` a été modifié (6 lignes, 7 références). Dérive restante : aucune.
 
 ## 9. Decisions
 - D1 · 2026-11-30 · Outil de lint front — chosen: [A] angular-eslint (TS + templates) · options: A angular-eslint / B ESLint + typescript-eslint seuls / C pas d'ESLint · asked by: business-analyst · decided by: user
@@ -419,6 +506,7 @@ _(pending)_
 - D8 · 2026-11-30 · DA3 Fins de ligne — chosen: [A] --end-of-line auto dans les scripts Prettier · options: A --end-of-line auto / B .gitattributes LF / C rien · asked by: architect · decided by: user
 - D9 · 2026-11-30 · DA4 Boutons PrimeNG (elements-content) — chosen: [A] allowList incluant label, règle en erreur · options: A allowList / B warn documenté / C aria-label · asked by: architect · decided by: user
 - D10 · 2026-11-30 · Plan gate — chosen: approuver (track backend, team dev-front + tester, T1 en deux passes avec commit local intermédiaire) · options: approuver / changer track-équipe / réviser spec / réviser architecture · asked by: factory · decided by: user
+- D11 · 2026-11-30 · Dérive numéros de ligne STACK.md — chosen: [A] corriger les 7 numéros dans US-003 · options: A corriger / B issue séparée / C retirer les numéros · asked by: maintainer · decided by: user
 
 ## 10. Changelog
 - 2026-11-30 — new-us: skeleton created
@@ -428,3 +516,11 @@ _(pending)_
 - 2026-11-30 — architect: DA1–DA4 = A (utilisateur), ADR-0001 accepté, §5 finalisé
 - 2026-11-30 — factory: status spec → arch
 - 2026-11-30 — factory: plan gate approuvé (D10)
+- 2026-11-30 — dev-front: T1 passe 1 (outillage + mise en forme, commits 407eafe, 8b5864f) et passe 2 (corrections lint + README/docs, commits 7221f83, a9880f1)
+- 2026-11-30 — tester: T2, 14 scénarios vérifiés, aucun défaut
+- 2026-11-30 — factory: intégration verte (back build/lint/test, front build/lint/format:check/test) — status arch → dev
+- 2026-11-30 — security-perf-reviewer: §8 revue, 0 bloquant, 1 remarque mineure (STACK.md)
+- 2026-11-30 — maintainer: §8 Maintenance, aucune CVE introduite ; numéros de ligne STACK.md corrigés (D11)
+- 2026-11-30 — factory: status dev → reviewed
+- 2026-11-30 — finalizer: paper trail OK, INDEX rafraîchi, README racine (section Développement)
+- 2026-11-30 — factory: status reviewed → done (PR ouverte)
