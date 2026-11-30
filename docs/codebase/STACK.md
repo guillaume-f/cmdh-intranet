@@ -27,7 +27,7 @@
 | i18n | `@ngx-translate/core` + `http-loader` | `front/src/app/app.config.ts:21-28` |
 | Dates | `dayjs` | `front/package.json:23` |
 | Tests | Vitest 4 + jsdom via `@angular/build:unit-test` | `front/angular.json:75`, `front/tsconfig.spec.json:7-9` |
-| Format | Prettier 3 (no ESLint) | `front/.prettierrc` |
+| Lint/format | ESLint 10 + angular-eslint 21 + typescript-eslint 8, Prettier 3 (separate) | `front/eslint.config.mjs`, `front/.prettierrc`, ADR-0001 |
 
 ## Infrastructure
 - No Dockerfile, docker-compose, CI workflow or IaC in the repo.
@@ -35,3 +35,4 @@
 
 ## History
 - 2026-11-23 — onboard
+- 2026-11-30 — US-003: front ESLint (angular-eslint) added next to Prettier

@@ -370,6 +370,38 @@ Vérifications :
 - `npm run build` : exit 0. Deux avertissements : budget initial dépassé de 17,62 kB (517,62 kB) et `dayjs` en CommonJS. Je ne les ai pas comparés à `HEAD`, mais une mise en forme ne change pas la taille du bundle compilé, donc ils sont probablement antérieurs.
 - Les étapes 3 à 5 (corrections de lint, tests, README, docs) relèvent de la passe 2.
 
+**Passe 2 (T1, étapes 3 à 5 de la procédure, 2026-11-30)**
+
+Corrections de lint (commit C), sans changement de comportement :
+- `front/src/app/core/auth/permissions.guard.ts` : `type RoutePermissionsData = {…}` devient une `interface` (correction automatique de `npm run lint:fix`, seule correction automatique).
+- `front/src/app/features/auth/reset-password/reset-password.component.ts` : `let text = '';` → `let text: string;` (les 5 branches du `if/else` l'affectent avant lecture, `tsc` le vérifie au build) ; regex du caractère spécial sans `\[` ni `\/`.
+- `front/src/app/services/form-validators.service.ts` : même regex, même correction.
+- `front/src/app/features/profile/profile.component.ts` : `next: (updatedUser) => {` → `next: () => {`. Le commentaire existant `// this.authService.setUser(this.mergeUser(user, updatedUser));` est laissé tel quel (§5).
+- Équivalence des regex vérifiée par script Node : ancienne et nouvelle regex testées sur les 65 536 unités de code UTF-16 (0 à 0xFFFF), **0 différence**.
+- Aucune règle rétrogradée en `warn`, aucune désactivée, aucun `eslint-disable`. `eslint.config.mjs` n'est pas modifié en passe 2.
+- `npm run lint:fix` avant corrections manuelles : 6 erreurs restantes (numéros de ligne décalés par rapport au §5 à cause de la mise en forme : `reset-password.component.ts:135,146`). Après corrections, `npm run format` ne modifie aucun fichier supplémentaire.
+
+Vérifications (étape 4) :
+- `npm run lint` : exit 0, aucune sortie (0 erreur, 0 avertissement).
+- `npm run format:check` : exit 0, « All matched files use Prettier code style! » (README compris).
+- `npm run build` : exit 0. Mêmes avertissements qu'en passe 1 : budget initial dépassé de 17,62 kB (517,62 kB, taille identique à la passe 1) et `dayjs` en CommonJS.
+- `npx ng test --watch=false` : exit 0, 1 fichier, **7/7 tests**.
+- `git status` : aucun `*.spec.ts` modifié.
+
+README et docs (commit D) :
+- `front/README.md` : réécrit en français selon le plan du §5 (présentation, prérequis, installation `npm ci`, configuration de l'API, tableau des commandes avec « modifie des fichiers ? », « Avant de livrer », lien `../docs/codebase/`). Il ne cite que des scripts de `package.json` et `npx ng test --watch=false` ; ni `ng e2e` ni `ng generate`. Il passe `format:check`.
+- `docs/codebase/WORKFLOW.md` : ligne `lint` front, nouvelle ligne `format`, History. Modification demandée par le §5 approuvé par l'utilisateur (D10), conformément au protocole qui réserve ce fichier aux demandes utilisateur.
+- `docs/codebase/STACK.md` : ligne « Lint/format » du front, History.
+- `docs/codebase/CONVENTIONS.md` : puce « Lint » de la section Front, History.
+
+Écarts mineurs au §5 :
+- README : sortie du build écrite `dist/front/` (et non `dist/`), d'après `Output location` du build.
+- README : les prérequis Node (`^20.19.0 || ^22.13.0 || >=24`) ont été recoupés avec les `engines` installés (`eslint` 10.16.0, `@angular/core` et `@angular/cli` 21).
+
+Points pour le relecteur et le testeur :
+- `STACK.md` cite des numéros de ligne de `front/package.json` (par ex. `:39` pour TypeScript) qui ont bougé avec l'ajout des 4 dépendances et 4 scripts. Je ne les ai pas corrigés, car c'est hors du texte cible du §5. À traiter si l'on souhaite.
+- `npm test` (`ng test`) tourne en mode surveillance dans un terminal interactif ; le README le précise et donne `npx ng test --watch=false` pour une exécution unique.
+
 ## 7. Test Report
 _(pending)_
 
