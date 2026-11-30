@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { activityDateValidator } from 'src/validators/business-rules/activity-date';
 import { Repository } from 'typeorm';
 import { isUniqueViolation } from '../database/unique-violation.util';
+import { ACTIVITY_ERROR_CODES, activityBadRequest } from './activity-errors';
 import { Activity } from './entities/activity.entity';
 import { AttendanceValidation } from './entities/attendance-validation.entity';
 import { Registration } from './entities/registration.entity';
@@ -27,19 +28,13 @@ export class ActivitiesService {
     private readonly attendanceRepository: Repository<AttendanceValidation>,
   ) {}
 
-  async findAll(userId?: string): Promise<Array<ActivityDto>> {
-    const activities = await this.activitiesRepository.find();
-
-    if (!userId) {
-      return activities.map(
-        (activity) =>
-          ({
-            ...activity,
-            isRegistered: false,
-            registeredAt: null,
-          }) as ActivityDto,
-      );
-    }
+  async findAll(
+    userId: string,
+    includeDrafts: boolean,
+  ): Promise<Array<ActivityDto>> {
+    const activities = await this.activitiesRepository.find(
+      includeDrafts ? {} : { where: { status: ActivityStatus.PUBLISHED } },
+    );
 
     const registrationActivityIds = activities
       .filter((activity) => activity.requiresRegistration)
@@ -92,9 +87,13 @@ export class ActivitiesService {
 
   async findByIdWithRegistration(
     id: string,
-    userId?: string,
+    userId: string,
+    includeDrafts: boolean,
   ): Promise<ActivityDto> {
-    const activity = await this.findById(id);
+    const activity = (await this.findVisibleById(
+      id,
+      includeDrafts,
+    )) as ActivityDto;
 
     if (!activity.requiresRegistration) {
       return {
@@ -138,10 +137,37 @@ export class ActivitiesService {
     }
   }
 
-  private async assertRequiresAttendanceValidation(
+  /**
+   * R2: a draft hidden from the caller answers exactly like a missing
+   * activity (same exception, same message).
+   */
+  private async findVisibleById(
+    id: string,
+    includeDrafts: boolean,
+  ): Promise<Activity> {
+    const activity = await this.activitiesRepository.findOne({ where: { id } });
+    if (
+      !activity ||
+      (!includeDrafts && activity.status === ActivityStatus.DRAFT)
+    ) {
+      throw new NotFoundException(`Activity ${id} not found`);
+    }
+    return activity;
+  }
+
+  private assertPublished(activity: Pick<Activity, 'status'>): void {
+    if (activity.status !== ActivityStatus.PUBLISHED) {
+      throw activityBadRequest(ACTIVITY_ERROR_CODES.NOT_PUBLISHED);
+    }
+  }
+
+  /** R8 / D9: 404, then "not published", then "no validation required". */
+  private async assertAttendanceValidationAllowed(
     activityId: string,
   ): Promise<void> {
-    const activity = await this.findById(activityId);
+    // includeDrafts = true: drafts must reach assertPublished (400, not 404).
+    const activity = await this.findVisibleById(activityId, true);
+    this.assertPublished(activity);
     if (!activity.requiresAttendanceValidation) {
       throw new BadRequestException(
         `Activity ${activityId} does not require attendance validation`,
@@ -189,7 +215,14 @@ export class ActivitiesService {
       );
     }
 
-    activity = { ...activity, ...activityData };
+    // Status changes go only through updateActivityStatus (R10 + activity:publish), D24.
+    // The body `id` is ignored so save() can never target another activity, D26.
+    activity = {
+      ...activity,
+      ...activityData,
+      id: activity.id,
+      status: activity.status,
+    };
 
     const updatedActivity = await this.activitiesRepository.save(activity);
     return this.findById(updatedActivity.id);
@@ -197,7 +230,10 @@ export class ActivitiesService {
 
   async getParticipants(
     activityId: string,
+    includeDrafts: boolean,
   ): Promise<AttendanceValidationDto[]> {
+    await this.findVisibleById(activityId, includeDrafts);
+
     const validations = await this.attendanceRepository
       .createQueryBuilder('attendance')
       .leftJoinAndSelect('attendance.user', 'user')
@@ -235,7 +271,7 @@ export class ActivitiesService {
     userId: string,
     isPresent: boolean,
   ): Promise<void> {
-    await this.assertRequiresAttendanceValidation(activityId);
+    await this.assertAttendanceValidationAllowed(activityId);
 
     const existing = await this.findAttendance(activityId, userId);
     if (existing) {
@@ -269,7 +305,7 @@ export class ActivitiesService {
     activityId: string,
     userIds: string[],
   ): Promise<void> {
-    await this.assertRequiresAttendanceValidation(activityId);
+    await this.assertAttendanceValidationAllowed(activityId);
 
     for (const userId of new Set(userIds)) {
       if (await this.findAttendance(activityId, userId)) continue;
@@ -289,8 +325,13 @@ export class ActivitiesService {
     }
   }
 
-  async register(activityId: string, userId: string): Promise<Registration> {
-    const activity = await this.findById(activityId);
+  async register(
+    activityId: string,
+    userId: string,
+    includeDrafts: boolean,
+  ): Promise<Registration> {
+    const activity = await this.findVisibleById(activityId, includeDrafts);
+    this.assertPublished(activity);
 
     if (!activity.requiresRegistration) {
       throw new BadRequestException(
@@ -343,8 +384,12 @@ export class ActivitiesService {
       .getOne();
   }
 
-  async unregister(activityId: string, userId: string): Promise<void> {
-    const activity = await this.findById(activityId);
+  async unregister(
+    activityId: string,
+    userId: string,
+    includeDrafts: boolean,
+  ): Promise<void> {
+    const activity = await this.findVisibleById(activityId, includeDrafts);
     this.assertNotPast(activity, 'The unregistration deadline has passed.');
     await this.deleteParticipant(activityId, userId);
   }
@@ -369,6 +414,15 @@ export class ActivitiesService {
 
     this.assertNotPast(activity, 'A past activity cannot be modified.');
 
+    // R10 / D21: check-then-write without lock (race accepted as debt).
+    if (
+      status === ActivityStatus.DRAFT &&
+      activity.status === ActivityStatus.PUBLISHED &&
+      (await this.hasParticipations(activityId))
+    ) {
+      throw activityBadRequest(ACTIVITY_ERROR_CODES.HAS_PARTICIPATIONS);
+    }
+
     activity.status = status;
     const updatedActivity = await this.activitiesRepository.save(activity);
 
@@ -377,5 +431,20 @@ export class ActivitiesService {
       isRegistered: false,
       registeredAt: null,
     } as ActivityDto;
+  }
+
+  /** R10: at least one registration or attendance record (present or absent). */
+  private async hasParticipations(activityId: string): Promise<boolean> {
+    const registrations = await this.registrationsRepository
+      .createQueryBuilder('registration')
+      .where('registration.activityId = :activityId', { activityId })
+      .getCount();
+    if (registrations > 0) return true;
+
+    const attendances = await this.attendanceRepository
+      .createQueryBuilder('attendance')
+      .where('attendance.activityId = :activityId', { activityId })
+      .getCount();
+    return attendances > 0;
   }
 }

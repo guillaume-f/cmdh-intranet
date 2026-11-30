@@ -19,8 +19,10 @@ import { PERMISSIONS } from '../auth/constants/permissions.constants';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { RolesService } from '../roles/roles.service';
 import { User } from '../users/entities/user.entity';
 import { ActivitiesService } from './activities.service';
+import { canSeeDrafts } from './activity-access';
 import { ActivityStatus } from './enums/activity-status.enum';
 import { ActivityDto } from './models/activity.dto';
 import { CreateActivityRequest } from './models/create-activity.request';
@@ -31,19 +33,27 @@ import { UpdateActivityRequest } from './models/update-activity.request';
 @Controller('activities')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ActivitiesController {
-  constructor(private readonly activitiesService: ActivitiesService) {}
+  constructor(
+    private readonly activitiesService: ActivitiesService,
+    private readonly rolesService: RolesService,
+  ) {}
 
   @Get()
   @ApiOkResponse({ type: [ActivityDto] })
+  @Permissions(PERMISSIONS.ACTIVITY_READ)
   async getAllActivities(
     @Request() req: { user: User },
   ): Promise<ActivityDto[]> {
-    const activities = await this.activitiesService.findAll(req.user.id);
+    const activities = await this.activitiesService.findAll(
+      req.user.id,
+      this.includeDrafts(req.user),
+    );
     return activities;
   }
 
   @Get(':activityId')
   @ApiOkResponse({ type: ActivityDto })
+  @Permissions(PERMISSIONS.ACTIVITY_READ)
   async getActivityById(
     @Param('activityId') activityId: string,
     @Request() req: { user: User },
@@ -51,6 +61,7 @@ export class ActivitiesController {
     const activity = await this.activitiesService.findByIdWithRegistration(
       activityId,
       req.user.id,
+      this.includeDrafts(req.user),
     );
     return activity;
   }
@@ -92,9 +103,14 @@ export class ActivitiesController {
 
   @Get(':activityId/participants')
   @Permissions(PERMISSIONS.REGISTRATION_READ)
-  async getActivityParticipants(@Param('activityId') activityId: string) {
-    const participants =
-      await this.activitiesService.getParticipants(activityId);
+  async getActivityParticipants(
+    @Param('activityId') activityId: string,
+    @Request() req: { user: User },
+  ) {
+    const participants = await this.activitiesService.getParticipants(
+      activityId,
+      this.includeDrafts(req.user),
+    );
     return participants;
   }
 
@@ -162,6 +178,7 @@ export class ActivitiesController {
     const registration = await this.activitiesService.register(
       activityId,
       req.user.id,
+      this.includeDrafts(req.user),
     );
     return {
       message: 'Registration confirmed.',
@@ -178,7 +195,11 @@ export class ActivitiesController {
     @Param('activityId') activityId: string,
     @Request() req: { user: User },
   ) {
-    await this.activitiesService.unregister(activityId, req.user.id);
+    await this.activitiesService.unregister(
+      activityId,
+      req.user.id,
+      this.includeDrafts(req.user),
+    );
     return {
       message: 'Unregistered successfully.',
       activityId,
@@ -198,5 +219,10 @@ export class ActivitiesController {
       activityStatus,
     );
     return activity;
+  }
+
+  /** R1: only activity managers see drafts (effective permissions). */
+  private includeDrafts(user: User): boolean {
+    return canSeeDrafts(this.rolesService.resolvePermissions(user));
   }
 }

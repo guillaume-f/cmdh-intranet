@@ -3,15 +3,12 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsDate,
-  IsEnum,
   IsInt,
   IsNotEmpty,
-  IsOptional,
   IsString,
   MaxLength,
   Min,
 } from 'class-validator';
-import { ActivityStatus } from '../enums/activity-status.enum';
 
 export class UpdateActivityRequest {
   @ApiPropertyOptional()
@@ -52,9 +49,4 @@ export class UpdateActivityRequest {
   @ApiPropertyOptional({ default: false })
   @IsBoolean()
   requiresAttendanceValidation!: boolean;
-
-  @ApiPropertyOptional({ enum: ActivityStatus })
-  @IsOptional()
-  @IsEnum(ActivityStatus)
-  status!: ActivityStatus;
 }

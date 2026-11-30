@@ -1,4 +1,5 @@
 export const PERMISSIONS = {
+  ACTIVITY_READ: 'activity:read',
   ACTIVITY_CREATE: 'activity:create',
   ACTIVITY_EDIT: 'activity:edit',
   ACTIVITY_DELETE: 'activity:delete',
