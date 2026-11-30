@@ -7,9 +7,9 @@ import { TranslateService } from '@ngx-translate/core';
   imports: [RouterOutlet],
   templateUrl: './app.component.html',
 })
-export class AppComponent  {
+export class AppComponent {
   private readonly translateService = inject(TranslateService);
-  
+
   constructor() {
     this.translateService.use('fr');
   }

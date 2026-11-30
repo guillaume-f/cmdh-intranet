@@ -21,8 +21,8 @@ export class UserValidatedActivitiesComponent {
   protected readonly validatedActivities = toSignal(
     toObservable(this.userId).pipe(
       filter((userId) => !!userId),
-      switchMap((userId) => this.usersRepository.getValidatedActivitiesByUserId(userId))
+      switchMap((userId) => this.usersRepository.getValidatedActivitiesByUserId(userId)),
     ),
-    { initialValue: null }
+    { initialValue: null },
   );
 }

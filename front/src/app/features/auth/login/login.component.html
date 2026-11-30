@@ -1,10 +1,23 @@
 <p-toast position="top-right"></p-toast>
 
-<div class="min-h-screen flex items-center justify-center px-4" style="background: linear-gradient(135deg, var(--color-text-primary) 0%, #1a1a1a 100%)">
+<div
+  class="min-h-screen flex items-center justify-center px-4"
+  style="background: linear-gradient(135deg, var(--color-text-primary) 0%, #1a1a1a 100%)"
+>
   <div class="w-full max-w-md">
     <p-card>
       <ng-template pTemplate="header">
-        <div class="p-6 text-center text-white text-2xl font-bold" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%); font-family: 'Open Sans', sans-serif;">
+        <div
+          class="p-6 text-center text-white text-2xl font-bold"
+          style="
+            background: linear-gradient(
+              135deg,
+              var(--color-primary) 0%,
+              var(--color-primary-dark) 100%
+            );
+            font-family: 'Open Sans', sans-serif;
+          "
+        >
           {{ 'AUTH.LOGIN.TITLE' | translate }}
         </div>
       </ng-template>
@@ -53,7 +66,7 @@
               [placeholder]="'AUTH.LOGIN.PASSWORD_PLACEHOLDER' | translate"
               [attr.aria-invalid]="form.controls.password.invalid && form.controls.password.touched"
             />
-            
+
             @if (form.controls.password.errors?.['required'] && form.controls.password.touched) {
               <p-message severity="error" variant="simple" size="small">
                 {{ 'AUTH.ERRORS.PASSWORD_REQUIRED' | translate }}

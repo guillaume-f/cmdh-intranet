@@ -31,10 +31,9 @@ export class UserEditFormService {
   private onFormChanges(form: FormGroup<UserEditForm>): void {
     this.updateEntryYearConstraints(form, form.controls.role.value);
 
-    form.controls.role.valueChanges
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe((role) => {
-        this.updateEntryYearConstraints(form, role);
-      });
+    form.controls.role.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((role) => {
+      this.updateEntryYearConstraints(form, role);
+    });
   }
 
   patchValue(form: FormGroup<UserEditForm>, user: UserDto): void {
@@ -47,7 +46,11 @@ export class UserEditFormService {
         form.removeControl('entryYear');
       }
     } else {
-      const validators = [Validators.required, Validators.min(this.entryYearMin), Validators.max(this.entryYearMax)];
+      const validators = [
+        Validators.required,
+        Validators.min(this.entryYearMin),
+        Validators.max(this.entryYearMax),
+      ];
 
       if (!form.controls.entryYear) {
         form.addControl('entryYear', new FormControl<number | null>(null, validators));

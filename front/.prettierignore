@@ -1,0 +1,7 @@
+# Sorties et caches générés (complète front/.gitignore)
+dist/
+.angular/
+coverage/
+node_modules/
+# Généré et formaté par npm
+package-lock.json

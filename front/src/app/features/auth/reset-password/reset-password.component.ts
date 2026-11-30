@@ -8,12 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  FormBuilder,
-  FormGroup,
-  ReactiveFormsModule,
-  Validators,
-} from '@angular/forms';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { MessageService } from 'primeng/api';
@@ -63,10 +58,8 @@ export class ResetPasswordComponent {
       confirmPassword: ['', [Validators.required]],
     },
     {
-      validators: [
-        this.formValidators.passwordMatch('newPassword', 'confirmPassword'),
-      ],
-    }
+      validators: [this.formValidators.passwordMatch('newPassword', 'confirmPassword')],
+    },
   );
 
   protected readonly isLoading = signal(false);
@@ -99,17 +92,19 @@ export class ResetPasswordComponent {
       return;
     }
 
-    const formValue : ResetPasswordFormValue = this.form.value as ResetPasswordFormValue;
+    const formValue: ResetPasswordFormValue = this.form.value as ResetPasswordFormValue;
     const request: ResetPasswordDtoRequest = {
       tempPassword: formValue.tempPassword,
       newPassword: formValue.newPassword,
       confirmPassword: formValue.confirmPassword,
     };
 
-    this.authRepository.resetPassword(request)
+    this.authRepository
+      .resetPassword(request)
       .pipe(
         finalize(() => this.isLoading.set(false)),
-        takeUntilDestroyed(this.destroyRef))
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe(() => {
         void this.router.navigate(['/auth/login']);
       });
@@ -137,7 +132,7 @@ export class ResetPasswordComponent {
 
   private updatePasswordStrength(password: string): void {
     let score = 0;
-    let text = '';
+    let text: string;
 
     if (!password) {
       this.passwordStrengthIndicator.set({ score: 0, text: '' });
@@ -148,7 +143,7 @@ export class ResetPasswordComponent {
     if (/[a-z]/.test(password)) score++;
     if (/[A-Z]/.test(password)) score++;
     if (/[0-9]/.test(password)) score++;
-    if (/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) score++;
+    if (/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) score++;
 
     if (score <= 1) {
       text = 'Faible';

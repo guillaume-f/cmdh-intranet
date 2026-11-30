@@ -1,16 +1,5 @@
-import {
-  Directive,
-  ElementRef,
-  Renderer2,
-  computed,
-  effect,
-  inject,
-  input,
-} from '@angular/core';
-import {
-  AbstractControl,
-  Validators,
-} from '@angular/forms';
+import { Directive, ElementRef, Renderer2, computed, effect, inject, input } from '@angular/core';
+import { AbstractControl, Validators } from '@angular/forms';
 import { TranslateService } from '@ngx-translate/core';
 
 @Directive({
@@ -32,7 +21,7 @@ export class OptionalLabelDirective {
 
   readonly isOptional = computed(() => {
     const ctrl = this.appOptionalLabel();
-   
+
     return !ctrl.hasValidator(Validators.required);
   });
 
@@ -51,9 +40,7 @@ export class OptionalLabelDirective {
     if (this.optionalTextNode) return;
 
     const span = this.renderer.createElement('span');
-    const text = this.renderer.createText(
-      `(${this.translateService.instant('COMMON.OPTIONAL')})`
-    );
+    const text = this.renderer.createText(`(${this.translateService.instant('COMMON.OPTIONAL')})`);
 
     this.renderer.addClass(span, 'optional-label-text');
     this.renderer.appendChild(span, text);
@@ -65,10 +52,7 @@ export class OptionalLabelDirective {
   private removeOptionalText(): void {
     if (!this.optionalTextNode) return;
 
-    this.renderer.removeChild(
-      this.el.nativeElement,
-      this.optionalTextNode
-    );
+    this.renderer.removeChild(this.el.nativeElement, this.optionalTextNode);
 
     this.optionalTextNode = undefined;
   }

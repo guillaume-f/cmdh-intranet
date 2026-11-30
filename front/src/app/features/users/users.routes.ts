@@ -1,38 +1,39 @@
 // src/app/features/activities/activities.routes.ts
-import { Routes } from '@angular/router'
-import { permissionsGuard } from '../../core/auth/permissions.guard'
+import { Routes } from '@angular/router';
+import { permissionsGuard } from '../../core/auth/permissions.guard';
 
-export const  usersRoutes: Routes = [
+export const usersRoutes: Routes = [
   {
     path: '',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['user:manage']
+      permissions: ['user:manage'],
     },
-    loadComponent: () => import('./user-list/user-list.component').then(m => m.UserListComponent),
+    loadComponent: () => import('./user-list/user-list.component').then((m) => m.UserListComponent),
   },
   {
     path: 'new',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['user:manage']
+      permissions: ['user:manage'],
     },
-    loadComponent: () => import('./user-edit/user-edit.component').then(m => m.UserEditComponent),
+    loadComponent: () => import('./user-edit/user-edit.component').then((m) => m.UserEditComponent),
   },
   {
     path: ':userId/edit',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['user:manage']
+      permissions: ['user:manage'],
     },
-    loadComponent: () => import('./user-edit/user-edit.component').then(m => m.UserEditComponent),
+    loadComponent: () => import('./user-edit/user-edit.component').then((m) => m.UserEditComponent),
   },
   {
     path: ':userId',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['user:manage']
+      permissions: ['user:manage'],
     },
-    loadComponent: () => import('./user-detail/user-detail.component').then(m => m.UserDetailComponent),
-  }
-]
+    loadComponent: () =>
+      import('./user-detail/user-detail.component').then((m) => m.UserDetailComponent),
+  },
+];

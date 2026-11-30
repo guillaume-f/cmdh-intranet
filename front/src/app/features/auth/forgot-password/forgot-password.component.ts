@@ -1,18 +1,7 @@
 import { CommonModule } from '@angular/common';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  FormBuilder,
-  FormGroup,
-  ReactiveFormsModule,
-  Validators,
-} from '@angular/forms';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { MessageService } from 'primeng/api';
@@ -46,7 +35,8 @@ import { ForgotPasswordForm } from './models/forgot-password.model';
   templateUrl: './forgot-password.component.html',
   styleUrl: './forgot-password.component.css',
 })
-export class ForgotPasswordComponent {private readonly translateService = inject(TranslateService);
+export class ForgotPasswordComponent {
+  private readonly translateService = inject(TranslateService);
   private readonly fb = inject(FormBuilder);
   private readonly authRepository = inject(AuthRepository);
   private readonly router = inject(Router);
@@ -56,15 +46,15 @@ export class ForgotPasswordComponent {private readonly translateService = inject
     email: ['', [Validators.required, Validators.pattern(EMAIL_PATTERN)]],
   });
 
-   protected readonly isLoading = signal(false);
+  protected readonly isLoading = signal(false);
 
-   constructor() {
-    // TODO : en attente deploy https://github.com/ngx-translate/core/milestone/3 
-    this.translateService.use('fr')
+  constructor() {
+    // TODO : en attente deploy https://github.com/ngx-translate/core/milestone/3
+    this.translateService.use('fr');
   }
 
   onSubmit(): void {
-   this.isLoading.set(true);
+    this.isLoading.set(true);
 
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -73,10 +63,12 @@ export class ForgotPasswordComponent {private readonly translateService = inject
 
     const request: ForgotPasswordDtoRequest = this.form.value as ForgotPasswordDtoRequest;
 
-    this.authRepository.forgotPassword(request)
-       .pipe(
-      finalize(() => this.isLoading.set(false)),
-      takeUntilDestroyed(this.destroyRef))
+    this.authRepository
+      .forgotPassword(request)
+      .pipe(
+        finalize(() => this.isLoading.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe(() => {
         void this.router.navigate(['/auth/login']);
       });

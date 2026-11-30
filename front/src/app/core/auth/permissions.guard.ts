@@ -1,31 +1,32 @@
-import { inject } from '@angular/core'
-import { CanActivateFn, Router } from '@angular/router'
-import { AuthService } from './auth.service'
-import { Permission } from './permissions.type'
+import { inject } from '@angular/core';
+import { CanActivateFn, Router } from '@angular/router';
+import { AuthService } from './auth.service';
+import { Permission } from './permissions.type';
 
-type RoutePermissionsData = {
-  permissions?: Permission[]
+interface RoutePermissionsData {
+  permissions?: Permission[];
 }
 
 export const permissionsGuard: CanActivateFn = (route) => {
-  const authService = inject(AuthService)
-  const router = inject(Router)
+  const authService = inject(AuthService);
+  const router = inject(Router);
 
-  const routeData = route.data as RoutePermissionsData | undefined
-  const permissionsValue = routeData?.permissions
-  const requiredPermissions = permissionsValue && permissionsValue.length > 0 ? permissionsValue : []
+  const routeData = route.data as RoutePermissionsData | undefined;
+  const permissionsValue = routeData?.permissions;
+  const requiredPermissions =
+    permissionsValue && permissionsValue.length > 0 ? permissionsValue : [];
 
   if (requiredPermissions.length === 0) {
-    return true
+    return true;
   }
 
   if (!authService.isAuthenticated()) {
-    return router.createUrlTree(['/auth/login'])
+    return router.createUrlTree(['/auth/login']);
   }
 
   if (authService.canAll(requiredPermissions)) {
-    return true
+    return true;
   }
 
-  return router.createUrlTree(['/'])
-}
+  return router.createUrlTree(['/']);
+};

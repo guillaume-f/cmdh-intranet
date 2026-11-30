@@ -23,7 +23,8 @@ Two independent npm projects; run each command in both folders.
 |---------|---------|
 | install | `cd backend; npm ci` · `cd front; npm ci` |
 | build   | `cd backend; npm run build` · `cd front; npm run build` |
-| lint    | `cd backend; npx eslint "{src,apps,libs,test}/**/*.ts"` (check only; `npm run lint` applies `--fix`) · front: none |
+| lint    | `cd backend; npx eslint "{src,apps,libs,test}/**/*.ts"` (check only; `npm run lint` applies `--fix`) · `cd front; npm run lint` (check only; `npm run lint:fix` fixes) |
+| format  | `cd front; npm run format:check` (check only; `npm run format` rewrites) |
 | test    | `cd backend; npx jest --passWithNoTests` · `cd front; npx ng test --watch=false` |
 
 ## Gates & limits (overrides of factory.agent.md — empty = defaults)
@@ -32,3 +33,4 @@ Two independent npm projects; run each command in both folders.
 ## History
 - 2026-11-23 — onboard
 - 2026-11-24 — US-001: removed the "No tests found" note from the front test command (first front spec exists)
+- 2026-11-30 — US-003: front lint and format commands

@@ -1,38 +1,42 @@
 // src/app/features/activities/activities.routes.ts
-import { Routes } from '@angular/router'
-import { permissionsGuard } from '../../core/auth/permissions.guard'
+import { Routes } from '@angular/router';
+import { permissionsGuard } from '../../core/auth/permissions.guard';
 
-export const  activitiesRoutes: Routes = [
+export const activitiesRoutes: Routes = [
   {
     path: '',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['activity:read']
+      permissions: ['activity:read'],
     },
-    loadComponent: () => import('./activity-list/activity-list.component').then(m => m.ActivityListComponent),
+    loadComponent: () =>
+      import('./activity-list/activity-list.component').then((m) => m.ActivityListComponent),
   },
   {
     path: 'new',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['activity:create']
+      permissions: ['activity:create'],
     },
-    loadComponent: () => import('./activity-form/activity-form.component').then(m => m.ActivityFormComponent),
+    loadComponent: () =>
+      import('./activity-form/activity-form.component').then((m) => m.ActivityFormComponent),
   },
   {
     path: ':activityId/edit',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['activity:edit']
+      permissions: ['activity:edit'],
     },
-    loadComponent: () => import('./activity-form/activity-form.component').then(m => m.ActivityFormComponent),
+    loadComponent: () =>
+      import('./activity-form/activity-form.component').then((m) => m.ActivityFormComponent),
   },
   {
     path: ':activityId',
     canActivate: [permissionsGuard],
     data: {
-      permissions: ['activity:read']
+      permissions: ['activity:read'],
     },
-    loadComponent: () => import('./activity-detail/activity-detail.component').then(m => m.ActivityDetailComponent),
-  }
-]
+    loadComponent: () =>
+      import('./activity-detail/activity-detail.component').then((m) => m.ActivityDetailComponent),
+  },
+];

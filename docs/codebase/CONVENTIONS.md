@@ -24,7 +24,9 @@
 - UI with PrimeNG components + Tailwind utilities; theme in `front/src/app/theme.config.ts`.
 - User-facing text via ngx-translate keys, French only (`front/src/assets/i18n/fr.json`, `front/src/assets/i18n/auth/fr.json`).
 - Permission-gated UI via `authService.can('<resource>:<action>')`, keys mirror backend `PERMISSIONS`.
+- Lint: `front/eslint.config.mjs` (angular-eslint recommended + template accessibility). A rule is never turned off; a rule whose fix would change behaviour is set to `warn` with the reason next to it (US-003 D3). Prettier runs with `--end-of-line auto` (Windows checkouts are CRLF).
 
 ## History
 - 2026-11-23 — onboard
 - 2026-11-30 — US-002: migration globs exclude spec files
+- 2026-11-30 — US-003: front lint rule policy and Prettier end-of-line option
