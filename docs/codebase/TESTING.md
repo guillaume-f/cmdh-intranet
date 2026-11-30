@@ -17,8 +17,9 @@
 
 ## Rules for new tests
 - Unit tests co-located with the file under test, same base name + `.spec.ts` (implied by both runners' configs above).
-- Mocking strategy / DB usage in tests: _(unknown — asked)_
+- Mocking strategy / DB usage in tests: backend tests are unit tests only, with no real database — TypeORM repositories / `QueryRunner` are faked with `jest.fn()` and provided via `getRepositoryToken(...)` (`users/users.service.spec.ts`). Database errors are simulated with `new QueryFailedError(query, params, driverError)`; migrations are checked on the SQL text they emit. Decided in US-002 (D6 = A): what MySQL actually enforces (unique indexes, locking, migration execution) is not covered by automated tests.
 
 ## History
 - 2026-11-23 — onboard
 - 2026-11-24 — US-001: first backend and front unit tests; current state updated
+- 2026-11-30 — US-002: DB usage in tests decided (unit only, faked DB)
