@@ -60,11 +60,13 @@ Il n'y a pas d'auto-inscription : **seul un admin (CA) crée les comptes**.
 - Un membre s'inscrit ou se désinscrit lui-même **jusqu'à la date/heure de l'évènement** (date limite = date de l'évènement).
 - Un admin peut inscrire / désinscrire un membre.
 - Pas de limite de places ni de liste d'attente.
+- Un membre n'est jamais inscrit deux fois à la même activité, même s'il s'inscrit plusieurs fois ou au même moment depuis deux appareils.
 
 ### 4.6 Validation des présences (CA)
 - Uniquement pour les activités avec validation des présences requise.
 - Après l'activité, un admin indique pour chaque membre s'il était présent.
 - Un membre **non inscrit** peut aussi être validé présent.
+- Chaque membre a au plus une présence par activité, même si deux admins la valident en même temps : les points d'une activité ne sont jamais comptés deux fois.
 - La validation est tracée (qui a validé, quand).
 
 ### 4.7 Comptabilisation des points

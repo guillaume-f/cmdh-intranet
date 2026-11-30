@@ -13,6 +13,7 @@
 - DTOs validated with `class-validator`; responses mapped to `*ResponseDto` classes, entities never returned raw.
 - Entities: UUID primary keys `@PrimaryGeneratedColumn('uuid')`, snake_case plural table names (`backend/src/activities/entities/attendance-validation.entity.ts:12-14`).
 - Schema changes: new migration `<timestamp>-PascalName.ts`, class `PascalName<timestamp>` (`backend/src/database/migrations/1788000000000-AllowNullUserPassword.ts:3`). Never `synchronize`.
+- The `migrations` globs (`backend/src/database/datasource.ts`, `backend/src/app.module.ts`) must exclude `*.spec.ts`: `migrations/!(*.spec){.ts,.js}`. A co-located migration spec would otherwise be loaded as a migration and break the CLI (US-002).
 - New env var → add to `AppEnvironment` + `validateEnvironment` and `backend/.env.example`.
 
 ## Front
@@ -26,3 +27,4 @@
 
 ## History
 - 2026-11-23 — onboard
+- 2026-11-30 — US-002: migration globs exclude spec files

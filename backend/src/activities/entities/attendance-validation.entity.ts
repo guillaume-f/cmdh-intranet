@@ -5,11 +5,13 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Unique,
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 import { Activity } from './activity.entity';
 
 @Entity('attendance_validations')
+@Unique('UQ_attendance_validations_activityId_userId', ['activity', 'user'])
 export class AttendanceValidation {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
