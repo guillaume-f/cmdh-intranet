@@ -337,7 +337,38 @@ Aucun fichier source n'en est exclu (R2).
 Deux tâches en deux vagues, avec les agents dev-front et tester. La limite de fichiers est levée pour US-003 (D2). Aucun nouveau test unitaire (§3).
 
 ## 6. Implementation Notes
-_(pending)_
+
+### dev-front
+
+**Passe 1 (T1, étapes 1 et 2 de la procédure, 2026-11-30)**
+
+Outillage (commit A) :
+- `front/package.json` : 4 `devDependencies` et 4 scripts (`lint`, `lint:fix`, `format`, `format:check`) conformes au contrat du §5. Les scripts existants ne changent pas.
+- `front/package-lock.json` : verrou mis à jour par `npm i -D` (+92 paquets). `brace-expansion` a aussi été mis à jour en transitif, ce qui supprime une vulnérabilité haute.
+- `front/eslint.config.mjs` (nouveau) : configuration du §5. `allowList: ['label']`, avec un commentaire d'une ligne qui explique pourquoi les valeurs par défaut ne sont pas recopiées.
+- `front/.prettierignore` (nouveau) : contenu exact du §5.
+
+Versions installées (`npm ls --depth=0`) : `angular-eslint` 21.4.0, `eslint` 10.16.0, `@eslint/js` 10.0.1, `typescript-eslint` 8.74.0, `@angular-eslint/eslint-plugin-template` 21.4.0. Environnement : Node 26.13.1, npm 11.20.0. L'installation signale que les scripts d'installation de 4 paquets ne sont pas autorisés par `allowScripts` (`@parcel/watcher`, `esbuild`, `lmdb`, `msgpackr-extract`). Ces paquets étaient déjà présents. C'est un avertissement de npm 11 ; le build passe.
+
+Constat `allowList` : l'option **complète** les valeurs par défaut au lieu de les remplacer. Preuve : `node_modules/@angular-eslint/eslint-plugin-template/dist/rules/elements-content.js:51-54`, `new Set([...DEFAULT_SAFELIST_ATTRIBUTES, ...(allowList ?? [])])`. Il suffit donc d'écrire `['label']`.
+
+`npm audit` : 51 vulnérabilités (2 faibles, 25 modérées, 21 hautes, 3 critiques). Sur le verrou de `HEAD` avant installation, `npm audit --package-lock-only` en donnait 52 (22 hautes). La liste des paquets hauts ou critiques est la même, moins `brace-expansion`. **Les 4 nouvelles dépendances n'ajoutent aucune vulnérabilité.** Les vulnérabilités hautes ou critiques existantes viennent de l'outillage Angular et de la chaîne de build (`@angular/*`, `vite`, `piscina`, `tar`, `undici`, `postcss`…). Elles ne sont pas corrigées ici (§5, Sécurité) ; elles relèvent d'une issue séparée.
+
+Contrôle de la configuration (`npx eslint .`, sans correction) : 7 erreurs, soit les 10 prévues au §5 moins les 3 `elements-content` couvertes par `allowList`. Leurs fichiers et règles sont identiques au tableau du §5. Elles seront corrigées en passe 2.
+
+Mise en forme (commit B) : `npm run format` a réécrit **43 fichiers**, comme prévu au §5. **Aucun `*.spec.ts` n'est modifié** (`git diff --name-only`). J'ai vérifié par script que chaque fichier HEAD et sa copie de travail sont identiques une fois retirés les blancs, `;`, guillemets et virgules. Quatre fichiers ont des écarts supplémentaires, tous neutres :
+- `activities.routes.ts`, `users.routes.ts` : `m =>` devient `(m) =>`.
+- `reset-password.component.html` : parenthèses superflues retirées autour d'une condition ternaire dans `[attr.aria-describedby]`.
+- `src/index.html` : balises vides auto-fermantes (`<meta … />`, `<base … />`, `<link … />`).
+
+Autres points à contrôler à la relecture :
+- `reset-password.component.html` : `style` réparti sur plusieurs lignes et `;` final retiré dans un `style`. Deux interpolations `{{ … }} {{ … }}` sont désormais sur deux lignes ; l'espace rendu reste unique car Angular regroupe les blancs (`preserveWhitespaces` vaut false par défaut).
+- `core/auth/user-role.type.ts` : le fichier tenait sur une ligne sans fin de ligne. `--end-of-line auto` n'avait donc rien à reprendre et a écrit un LF, d'où l'avertissement `LF will be replaced by CRLF` de git. L'index reste en LF, sans effet.
+
+Vérifications :
+- `npm run format:check` : exit 0, « All matched files use Prettier code style! ».
+- `npm run build` : exit 0. Deux avertissements : budget initial dépassé de 17,62 kB (517,62 kB) et `dayjs` en CommonJS. Je ne les ai pas comparés à `HEAD`, mais une mise en forme ne change pas la taille du bundle compilé, donc ils sont probablement antérieurs.
+- Les étapes 3 à 5 (corrections de lint, tests, README, docs) relèvent de la passe 2.
 
 ## 7. Test Report
 _(pending)_
