@@ -16,6 +16,15 @@
   }
 </div>
 
+@if (showCreatedNotice()) {
+  <p-message
+    styleClass="mb-6"
+    role="status"
+    severity="success"
+    [text]="'ACTIVITIES.MESSAGES.CREATED_PENDING_PUBLICATION' | translate"
+  />
+}
+
 <p-tabs value="future">
   <p-tablist>
     <p-tab value="future">À venir</p-tab>

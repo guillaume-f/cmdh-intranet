@@ -1,11 +1,16 @@
+import { DOCUMENT } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
+  Injector,
   OnInit,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -21,9 +26,16 @@ import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { finalize } from 'rxjs';
+import { AuthService } from '../../../core/auth/auth.service';
 import { ActivitiesRepository } from '../../../repositories/activities/activities.repository';
 import { ActivityDto } from '../../../repositories/activities/activity.model';
+import {
+  ACTIVITY_ERROR_CODES,
+  hasApiErrorCode,
+} from '../../../repositories/activities/activity-error.model';
 import { PageHeaderComponent } from '../../shell/page-header.component';
+import { ActivityCreationNoticeService } from '../activity-creation-notice.service';
+import { ACTIVITY_MANAGER_PERMISSIONS } from '../activity-permissions';
 import { toActivityDtoRequest } from './activity-form.converter';
 import { ActivityForm, ActivityFormValue } from './models/activity-form.model';
 
@@ -49,7 +61,11 @@ export class ActivityFormComponent implements OnInit {
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   private readonly activitiesRepository = inject(ActivitiesRepository);
+  private readonly authService = inject(AuthService);
+  private readonly creationNotice = inject(ActivityCreationNoticeService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
   private readonly router = inject(Router);
   private readonly translate = inject(TranslateService);
 
@@ -59,6 +75,9 @@ export class ActivityFormComponent implements OnInit {
   private readonly activity = signal<ActivityDto | null>(null);
   protected readonly isEditMode = computed(() => !!this.activityId());
   protected readonly isLoading = signal(false);
+  /** R13: R10 refusal message visible. */
+  protected readonly unpublishBlocked = signal(false);
+  private readonly statusButton = viewChild<ElementRef<HTMLButtonElement>>('statusButton');
 
   protected readonly pointsOptions = [0, 1, 3, 5];
 
@@ -103,15 +122,16 @@ export class ActivityFormComponent implements OnInit {
       return;
     }
 
+    this.unpublishBlocked.set(false);
     this.isLoading.set(true);
 
     const formValue = this.form.getRawValue() as ActivityFormValue;
     const request = toActivityDtoRequest(formValue);
+    const isCreation = !this.isEditMode();
 
-    const request$ =
-      this.isEditMode() && this.activityId()
-        ? this.activitiesRepository.updateActivity(this.activityId(), request)
-        : this.activitiesRepository.addActivity(request);
+    const request$ = isCreation
+      ? this.activitiesRepository.addActivity(request)
+      : this.activitiesRepository.updateActivity(this.activityId(), request);
 
     request$
       .pipe(
@@ -119,6 +139,12 @@ export class ActivityFormComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((activity: ActivityDto) => {
+        // R9 / D8: a non-manager cannot open the draft they created, send them back to the list.
+        if (isCreation && !this.authService.canAny(ACTIVITY_MANAGER_PERMISSIONS)) {
+          this.creationNotice.markPendingPublication();
+          void this.router.navigate(['/activities']);
+          return;
+        }
         void this.router.navigate(['/activities', activity.id]);
       });
   }
@@ -128,15 +154,40 @@ export class ActivityFormComponent implements OnInit {
   }
 
   protected setStatus(): void {
+    const activity = this.activity();
+    if (this.isLoading() || !activity) {
+      return;
+    }
+
+    const hadFocus = this.document.activeElement === this.statusButton()?.nativeElement;
+    this.unpublishBlocked.set(false);
+    this.isLoading.set(true);
+
     this.activitiesRepository
-      .setStatus(this.activityId(), this.activity()?.status === 'draft' ? 'published' : 'draft')
+      .setStatus(this.activityId(), activity.status === 'draft' ? 'published' : 'draft')
       .pipe(
-        finalize(() => this.isLoading.set(false)),
+        finalize(() => {
+          this.isLoading.set(false);
+          if (hadFocus) {
+            this.refocusStatusButton();
+          }
+        }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((activity: ActivityDto) => {
-        this.activity.set(activity);
+      .subscribe({
+        next: (updated: ActivityDto) => this.activity.set(updated),
+        error: (error: unknown) => {
+          // R13: only the R10 refusal is shown; other errors are unchanged (§3).
+          if (hasApiErrorCode(error, ACTIVITY_ERROR_CODES.HAS_PARTICIPATIONS)) {
+            this.unpublishBlocked.set(true);
+          }
+        },
       });
+  }
+
+  /** A button that becomes `disabled` loses focus; §4.3 keeps it on the status button. */
+  private refocusStatusButton(): void {
+    afterNextRender(() => this.statusButton()?.nativeElement.focus(), { injector: this.injector });
   }
 
   private loadActivityForEdit(): void {

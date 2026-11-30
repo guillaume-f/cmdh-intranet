@@ -37,7 +37,15 @@
       "DESCRIPTION_REQUIRED": "La description est obligatoire",
       "DATETIME_REQUIRED": "La date et l'heure sont obligatoires",
       "ADRESSE_REQUIRED": "L'adresse est obligatoire",
-      "POINTS_REQUIRED": "Le nombre de points est obligatoire"
+      "POINTS_REQUIRED": "Le nombre de points est obligatoire",
+      "UNPUBLISH_HAS_PARTICIPATIONS": "Impossible de repasser en brouillon : des inscriptions ou des présences existent"
+    },
+    "DETAIL": {
+      "NOT_FOUND": "Activité introuvable ou indisponible",
+      "BACK_TO_LIST": "Retour aux activités"
+    },
+    "MESSAGES": {
+      "CREATED_PENDING_PUBLICATION": "Activité créée, en attente de publication"
     },
     "STATUS": {
       "DRAFT": "Brouillon",

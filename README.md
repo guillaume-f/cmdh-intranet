@@ -52,18 +52,20 @@ Il n'y a pas d'auto-inscription : **seul un admin (CA) crée les comptes**.
 - Deux options indépendantes par activité :
   - **Inscription requise** : sinon, l'activité est présente uniquement à titre de rappel (pas d'inscription possible).
   - **Validation des présences requise** : sinon, aucune présence n'est validée (donc aucun point attribué).
+- Une activité est créée en **brouillon**. Seuls ceux qui peuvent modifier ou publier des activités voient les brouillons ; pour les autres, un brouillon n'existe pas (lien direct : « Activité introuvable ou indisponible »).
+- Une activité publiée qui a déjà des inscriptions ou des présences ne peut plus repasser en brouillon.
 - Une activité **passée** (date/heure atteinte) ne peut plus être modifiée ni supprimée.
-- Tous les utilisateurs connectés (candidats inclus) consultent les activités.
+- Tous les utilisateurs connectés (candidats inclus) consultent les activités **publiées**.
 
 ### 4.5 Inscriptions
-- Uniquement pour les activités avec inscription requise.
+- Uniquement pour les activités publiées avec inscription requise.
 - Un membre s'inscrit ou se désinscrit lui-même **jusqu'à la date/heure de l'évènement** (date limite = date de l'évènement).
 - Un admin peut inscrire / désinscrire un membre.
 - Pas de limite de places ni de liste d'attente.
 - Un membre n'est jamais inscrit deux fois à la même activité, même s'il s'inscrit plusieurs fois ou au même moment depuis deux appareils.
 
 ### 4.6 Validation des présences (CA)
-- Uniquement pour les activités avec validation des présences requise.
+- Uniquement pour les activités publiées avec validation des présences requise.
 - Après l'activité, un admin indique pour chaque membre s'il était présent.
 - Un membre **non inscrit** peut aussi être validé présent.
 - Chaque membre a au plus une présence par activité, même si deux admins la valident en même temps : les points d'une activité ne sont jamais comptés deux fois.
