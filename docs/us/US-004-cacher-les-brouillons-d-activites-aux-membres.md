@@ -2,7 +2,7 @@
 id: US-004
 title: "Cacher les brouillons d'activités aux membres"
 slug: cacher-les-brouillons-d-activites-aux-membres
-status: arch
+status: done
 priority: high
 track: full
 team: [dev-back, dev-front, tester]
@@ -786,13 +786,265 @@ Front création (non gestionnaire) ─▶ notice.markPendingPublication() ─▶
 Une seule vague : les quatre tâches partent ensemble, les contrats C1–C7 fixant tout ce qui les relie. Intégration : T1 + T3 ensemble (les tests US-002 cassent sans T3), T2 + T4 ensemble. 23 fichiers au total (≤ 30). Aucun fichier partagé entre deux tâches ; `docs/` (§6, §7) reste aux agents selon le workflow.
 
 ## 6. Implementation Notes
-_(pending)_
+
+### dev-back
+
+**Fichiers (T1)**
+- `backend/src/auth/constants/permissions.constants.ts` — ajout de `ACTIVITY_READ: 'activity:read'` (R3, R4).
+- `backend/src/activities/activity-access.ts` (nouveau) — `ACTIVITY_MANAGER_PERMISSIONS` et `canSeeDrafts(permissions)` (C1).
+- `backend/src/activities/activity-errors.ts` (nouveau) — `ACTIVITY_ERROR_CODES`, `ActivityErrorCode`, `ACTIVITY_ERROR_MESSAGES`, `activityBadRequest(code)` (C3, ADR-0002).
+- `backend/src/activities/activities.controller.ts` — injecte `RolesService`, ajoute `@Permissions(ACTIVITY_READ)` sur `GET /activities` et `GET /activities/:id`, et un `private includeDrafts(user)` passé à `findAll`, `findByIdWithRegistration`, `getParticipants`, `register` et `unregister` (C2).
+- `backend/src/activities/activities.service.ts` — nouvelles signatures C2 (`includeDrafts` obligatoire), filtre SQL `status = published` dans `findAll`, et méthodes privées `findVisibleById`, `assertPublished`, `assertAttendanceValidationAllowed` (remplace `assertRequiresAttendanceValidation`) et `hasParticipations`. Ajout du refus R10 dans `updateStatus`.
+- `backend/src/database/seed-data.ts` (nouveau) — `ROLES`, `USERS` et `ACTIVITIES` déplacés tels quels et exportés. Les permissions sont typées `Permission` via `SeedRole` et `SeedUser`.
+- `backend/src/database/seed.ts` — importe les données depuis `seed-data.ts`. La logique est inchangée.
+
+**Commandes**
+- `cd backend; npm run build` → OK (exit 0).
+- `npx eslint "{src,apps,libs,test}/**/*.ts"` → **25 erreurs, toutes dans les `*.spec.ts` de T3** (`activities.controller.spec.ts`, `activities.service.spec.ts`, `permissions.constants.spec.ts`) : 21 de prettier, 2 `no-unnecessary-type-assertion`, 1 `no-unsafe-enum-comparison` et 2 `no-unsafe-member-access` (au moment de l'exécution, pendant que T3 travaillait). Aucune n'est dans les fichiers T1.
+- `npx eslint` limité aux 7 fichiers T1 → OK (exit 0).
+- `npx tsc --noEmit -p tsconfig.json` (specs compris) → OK.
+- `npx jest` (indicatif, specs T3 du moment) → 9 suites et 185 tests verts.
+- `npm run seed` : non exécuté (il faut une base PostgreSQL et `ALLOW_SEED`). Les données sont déplacées sans changement de valeur, et seuls la déclaration et l'import changent.
+
+**Écarts mineurs par rapport à §5**
+- `assertAttendanceValidationAllowed` lit l'activité avec `findVisibleById(id, true)` au lieu de `findById`. Le comportement est le même (404 identique si l'activité est absente), et on récupère une `Activity` typée (`status: ActivityStatus`) pour `assertPublished(Pick<Activity, 'status'>)`. `findById` renvoie un `ActivityDto`, dont `status` est une `string` : la signature C2 ne compilait pas.
+- `findByIdWithRegistration` convertit le résultat de `findVisibleById` en `ActivityDto` (`as ActivityDto`), comme le faisait déjà `findById`. Raison : `ActivityDto.createdById` est une `string` alors que l'entité accepte `string | null`.
+
+**Points d'attention (reviewer / tester)**
+- Le 404 d'un brouillon caché et celui d'une activité inexistante viennent de la même ligne (`findVisibleById`) : même exception, même message, une seule lecture SQL.
+- Ordre dans `register` : `findVisibleById` (404) → `assertPublished` (400 `ACTIVITY_NOT_PUBLISHED`) → refus existants. Pour un non-gestionnaire, un brouillon s'arrête au 404 ; `assertPublished` ne s'applique donc qu'aux gestionnaires.
+- Les validations (`validate`, `invalidate`, `bulk-add`) ne tiennent pas compte de `includeDrafts` : le 400 s'applique à tout porteur de `attendance:validate` (précision de C2).
+- `GET /:id/participants` d'un id inexistant renvoie maintenant 404 pour tout le monde (C2).
+- R10 : la vérification ne porte que sur la transition `published → draft`. Elle est faite après les refus « statut invalide », 404 et « activité passée », et rien n'est écrit en cas de refus. Pas de verrou (D21).
+- Le contrôleur attend que `req.user` porte la relation `role`, comme `PermissionsGuard` qui appelle déjà `resolvePermissions` sur le même objet.
+- Fins de ligne : `activities.service.ts`, `seed.ts` et `seed-data.ts` sont écrits en LF (l'index git est en LF). Prettier ne signale rien.
+
+**Rework 1 (finding §8 security-perf-reviewer, D24 = A)**
+- `backend/src/activities/models/update-activity.request.ts` — suppression du champ `status` et des imports devenus inutiles (`IsEnum`, `IsOptional`, `ActivityStatus`).
+- `backend/src/activities/activities.service.ts` (`updateActivity`) — défense en profondeur : `activity = { ...activity, ...activityData, status: activity.status }`. Même si un appel interne (hors `ValidationPipe`) transmet un `status`, `updateActivity` ne modifie jamais le statut. Le seul chemin reste `updateStatus` (R10 et `activity:publish`).
+- Comportement HTTP : le `ValidationPipe` global (`main.ts:20-24`) utilise `whitelist: true`, `forbidNonWhitelisted: true` et `transform: true`. Un `PATCH /api/activities/:id` qui envoie encore `status` reçoit donc un **400** (`"property status should not exist"`). Le champ n'est pas supprimé en silence, et rien n'est écrit.
+- Pour le tester : le pipe est déclaré uniquement dans `main.ts` (pas de `APP_PIPE`). Un test unitaire du contrôleur ou du service ne passe pas par ce pipe, donc il ne voit pas le 400. Au niveau du service, le test à écrire est « `status` présent dans les données → statut inchangé après `save` ».
+- Commandes : `npm run build` → OK (exit 0) ; `npx eslint "{src,apps,libs,test}/**/*.ts"` → OK (exit 0, aucune erreur).
+- Hors périmètre, signalé : `UpdateActivityRequest.id` est lui aussi recopié par le spread. Un `id` différent de `:id` dans le corps pourrait viser une autre ligne au moment du `save`. Ce point n'est pas corrigé ici (voir QUESTIONS).
+
+**Rework 2 (D26 = A, remplace D25)**
+- `backend/src/activities/activities.service.ts` (`updateActivity`) : le spread force maintenant `id: activity.id` et `status: activity.status`. Un `id` envoyé dans le corps est ignoré, donc `save()` vise toujours l'activité de `:id`. On ne peut plus contourner R10, `activity:publish` ni la règle « activité passée » en passant par une autre ligne.
+- Le contrat ne change pas : le champ `id` reste dans `UpdateActivityRequest`. Il est accepté par le `ValidationPipe` mais n'a aucun effet.
+- Pour le tester : au niveau du service, vérifier qu'avec `activityData.id` ≠ `activityId`, `save` reçoit bien `id === activityId`.
+- Commandes : `npm run build` → OK (exit 0) ; `npx eslint "{src,apps,libs,test}/**/*.ts"` → OK (exit 0, aucune erreur). Le fichier reste en LF.
+
+### dev-front
+
+**Fichiers (T2)**
+- `front/src/app/repositories/activities/activity-error.model.ts` (nouveau) : `ACTIVITY_ERROR_CODES`, `ActivityErrorCode`, `isNotFoundError`, `hasApiErrorCode` (C4, chaînes identiques à C3).
+- `front/src/app/features/activities/activity-permissions.ts` (nouveau) : `ACTIVITY_MANAGER_PERMISSIONS` (miroir de C1).
+- `front/src/app/features/activities/activity-creation-notice.service.ts` (nouveau) : drapeau à usage unique `markPendingPublication()` / `consume()` (C5).
+- `activity-detail/activity-detail.component.{ts,html}` : signal `notFound`, `catchError` dans le `switchMap` (404 → Introuvable, autre erreur → `EMPTY`, D18) ; fil d'Ariane réduit à « Activités » ; 404 à l'inscription → `showNotFoundAndFocusBack()` (D19) ; R14 : `isAttendanceValidationAvailable` exige `status === 'published'` ; chargement en `role="status"` (C6).
+- `activity-form/activity-form.component.{ts,html}` : redirection après création selon `canAny(ACTIVITY_MANAGER_PERMISSIONS)` (C5) ; `setStatus()` verrouillé (`isLoading`), refus `ACTIVITY_HAS_PARTICIPATIONS` → `unpublishBlocked`, focus rendu au bouton ; bouton de statut passé en `<button pButton #statusButton>` avec `aria-describedby` (C7).
+- `activity-list/activity-list.component.{ts,html}` : `showCreatedNotice = signal(notice.consume())`, `p-message` de succès entre l'en-tête et les onglets (C5, D17).
+- `front/src/assets/i18n/fr.json` : les 4 clés de §4, textes à l'identique (D20).
+
+**Commandes** (`cd front`)
+- `npm run build` → exit 0. Deux avertissements déjà connus (US-001, US-003) : budget initial 517,64 kB (avant : 517,62 kB) et `dayjs` en CommonJS.
+- `npm run lint` → 3 erreurs, toutes dans `activity-list.component.spec.ts:131-133` (`no-empty-function`, fichier T4). 0 erreur dans les fichiers T2.
+- `npm run format:check` → 2 fichiers signalés : `activity-detail.component.spec.ts` et `activity-form.component.spec.ts` (fichiers T4). Les fichiers T2 sont conformes (`prettier --write` passé dessus).
+- Contrôle supplémentaire `npx ng test --watch=false` → 45/46. Le seul échec est un **délai dépassé** (5455 ms > 5000 ms) sur le 1ᵉʳ test de `activity-form.component.spec.ts`, aucune assertion en échec. Le fichier relancé seul (`--include`) passe à 20/20.
+
+**Régions vivantes (C7, vérifié dans `node_modules/primeng/fesm2022/primeng-message.mjs:244`)** : l'hôte `p-message` porte déjà `role="alert"` et `aria-live="polite"`, sans région interne.
+- Formulaire : rôle par défaut `alert` conservé, une seule région.
+- Liste : `role="status"` posé sur l'hôte `p-message`. Angular fusionne les attributs du gabarit **après** ceux de l'hôte du composant, donc le gabarit l'emporte (`@angular/core/fesm2022/_debug_node-chunk.mjs:8052`). Résultat : une seule région, `status`.
+- Détail : `<p role="alert">` pour Introuvable, lien hors de la zone.
+
+**Écarts mineurs**
+- Surcharge du rôle de la liste par un attribut statique plutôt que par `pt` (C7 le suggérait) : même effet, un seul élément, pas de 2ᵉ conteneur.
+- Bloc Introuvable : je reprends le style d'encadré P2 (pointillés, centré) pour le cadre du schéma §4.1. Aucune nouvelle valeur visuelle.
+- Liste : `styleClass="mb-6"` sur le message, même espacement que la ligne d'en-tête.
+- `setStatus()` ne fait rien sans activité chargée, comme prévu par C7. En création, le bouton « Dépublier » (existant) ne déclenche donc plus de requête vers `/activities//status/draft`.
+- `submit()` remet `unpublishBlocked` à faux après la validation du formulaire, au moment de l'envoi (« à l'enregistrement », §4.3). Un clic sur un formulaire invalide laisse le message affiché.
+- `document` est obtenu par `inject(DOCUMENT)` plutôt que par le global.
+
+**Points d'attention (reviewer / tester)**
+- Dans §4, le schéma place le message de la liste **sous** « Nouvelle activité », mais l'ordre d'accessibilité indique « message → Nouvelle activité ». J'ai suivi le schéma et le texte de l'étape 3 (« au-dessus des onglets »). Le message n'est pas focusable, donc l'ordre de tabulation reste « Nouvelle activité » → onglets dans les deux cas.
+- `aria-live="polite"` de `p-message` est conservé sur le message d'erreur du formulaire, alors que `role="alert"` vaut implicitement `assertive`. La région reste unique, et §4 ne précise pas la politesse de l'annonce.
+- Les textes déjà en dur (« Chargement de l'activité... ») ne sont pas migrés (§4 P4).
+- Rien n'a été vérifié dans un navigateur réel ni avec un lecteur d'écran. Les vérifications portent sur le build et sur les tests T4 (jsdom).
 
 ## 7. Test Report
-_(pending)_
+
+### Back (T3) — 2026-11-30
+
+**Fichiers de test**
+- `backend/src/activities/activities.service.spec.ts` (existant, réécrit et étendu) : 74 tests, dont 25 tests US-002 adaptés (l'activité par défaut est `published`, `register` / `unregister` reçoivent `includeDrafts = false`).
+- `backend/src/activities/activities.controller.spec.ts` (nouveau) : 54 tests.
+- `backend/src/auth/constants/permissions.constants.spec.ts` (nouveau) : 5 tests.
+
+**Commande** : `cd backend; npx jest --passWithNoTests` → **9 suites, 185 réussis / 0 échoué / 0 ignoré** (observé, avec T1 présent dans l'arbre de travail). Lint (`npx eslint`) sans erreur sur les 3 fichiers. Couverture : non mesurée (`npm run test:cov` non lancé).
+
+**Moyens de test** (US-002 D6 = A) : base simulée. Le faux dépôt des activités lit une `Map`, applique `where.status` dans `find` et la valeur par défaut `draft` dans `save` (comme la base). Les faux dépôts des inscriptions et des présences répondent aussi à `getCount`, `getMany`, `getRawMany` et `getRawOne`. `Date.now` est figé. Le contrôleur utilise le vrai `RolesService.resolvePermissions` avec des utilisateurs qui reprennent les comptes du seed. Les arguments des méthodes sont placés d'après les métadonnées Nest (`@Param`, `@Request`, `@Body`), pas d'après leur ordre.
+
+**Scénario → test** (S = service spec, C = controller spec, P = permissions spec)
+| Scénario §2 | Test(s) |
+|---|---|
+| Un membre ne voit que les activités publiées dans la liste | S `findAll` « a member (includeDrafts = false) only gets published » + « filters in the query » ; C `findAll` member → `false` |
+| Un membre ne peut pas consulter le détail d'un brouillon | S « a member asking for a draft gets 404 and no draft data » ; C `getActivityById` member → `false` |
+| Un brouillon est indiscernable d'une activité inexistante | S « the 404 for a draft is identical to the 404 for a missing activity » (même corps, même message, même nombre de lectures) |
+| Un membre ne peut pas s'inscrire à un brouillon | S « a member registering to a future draft … gets 404 and nothing is stored » + « 404 for a draft equals … missing » |
+| Le refus d'un brouillon passe avant les autres refus d'inscription | S « member: the 404 wins over "past" and "does not require registration" » |
+| Un gestionnaire qui peut modifier sans publier voit les brouillons | C `encoder.limite` → `true` ; S « a manager (includeDrafts = true) gets … drafts flagged "draft" » |
+| Un utilisateur qui peut publier sans modifier voit les brouillons | C « publish without edit » → `true` ; S idem |
+| Un gestionnaire consulte le détail d'un brouillon | S « a manager gets the draft detail » ; C encoder → `true` |
+| Un créateur sans droit de gestion ne voit pas le brouillon qu'il a créé | S « Activity.status column defaults to draft » + « created without status is a draft, hidden … (list + 404 detail) » ; C `julie.special` → `false` |
+| Un gestionnaire ne peut pas s'inscrire à un brouillon | S « a manager registering to a future draft gets 400 ACTIVITY_NOT_PUBLISHED » |
+| Le refus « activité non publiée » passe avant les autres refus d'inscription | S « manager: ACTIVITY_NOT_PUBLISHED wins over "past" and … » |
+| Aucune présence ne peut être validée sur un brouillon | S « validate presence on a draft » + « an existing attendance on a draft is not modified » |
+| Aucune absence ne peut être validée sur un brouillon | S « validate absence on a draft » |
+| Aucun participant ne peut être ajouté en lot à un brouillon | S « bulk add of two members on a draft » |
+| Le refus « activité non publiée » passe avant les autres refus de validation | S `it.each` validate / invalidate / bulk-add sur un brouillon sans validation de présence |
+| La validation des présences reste possible sur une activité publiée | S « published activity requiring validation: presence is recorded » + tests US-002 |
+| Sans activity:read, la liste et le détail sont refusés | C métadonnées `@Permissions` = `['activity:read']` + vrai `PermissionsGuard` → 401 « Missing permission: activity:read » (et passage pour un membre) |
+| Un membre s'inscrit toujours à une activité publiée | S « a member registers to a published future activity and the list shows them registered » |
+| Les refus d'inscription existants sont inchangés | S « published activity without registration: 400 …, no code » + tests US-002 (date limite) |
+| Une activité redevenue brouillon disparaît pour les membres | S « published without participations → draft succeeds, then disappears for a member (list + 404) » |
+| Une activité avec des inscriptions ne peut pas repasser en brouillon | S « published with a registration → draft: 400 ACTIVITY_HAS_PARTICIPATIONS, stays published, registration kept » |
+| Une activité avec des présences enregistrées ne peut pas repasser en brouillon | S `it.each` présent / absent « published with only an attendance → draft » |
+| Un membre ne peut pas consulter les participants d'un brouillon | S « member: 404 on a draft, identical to the 404 of a missing activity » ; C `getParticipants` member → `false` |
+| Un gestionnaire consulte les participants d'un brouillon | S « manager: the participants of a draft are returned » |
+| Un membre ne peut pas se désinscrire d'un brouillon | S « member: 404 on a past draft, deadline not mentioned, nothing deleted » |
+| Toutes les permissions utilisées sont déclarées | P 5 tests : `activity:read` déclarée ; rôles du seed ; permissions ajoutées et refusées des comptes du seed ; type `Permission` du front ; `permissions: [...]` de chaque `*.routes.ts` du front |
+
+Cas limites ajoutés : un identifiant inexistant renvoie 404 sur les participants pour tous (C2) ; un 404 passe avant « non publiée » pour l'inscription d'un gestionnaire et pour les validations ; la suppression d'un participant reste possible sur un brouillon ; un brouillon passé est refusé avec « non publiée » (R15) ; R10 ne vise que `published → draft` (3 autres transitions non bloquées) ; « activité passée » passe avant R10 ; les participations d'une autre activité ne bloquent pas ; la base des présences n'est pas interrogée quand une inscription existe déjà ; l'appel au contrôleur avec les permissions effectives (`edit` refusé → pas gestionnaire) ; les permissions des routes inchangées.
+
+Les scénarios d'écran (redirection, messages, actions masquées) relèvent de T4 (front).
+
+#### Rework 1/3 — D24 (`status` retiré de `PATCH /activities/:id`)
+
+**Fichiers** : S = `activities.service.spec.ts` (+5 tests, bloc « updateActivity ignores status (US-004 R10 · D24) ») ; V = `backend/src/activities/models/update-activity.request.spec.ts` (nouveau, 5 tests).
+
+**Commande** : `cd backend; npx jest --passWithNoTests` → **10 suites, 195 réussis / 0 échoué / 0 ignoré** (observé avec le correctif dev-back présent). `npx eslint` sans erreur sur les 4 specs.
+
+| Cas | Test(s) |
+|---|---|
+| Une activité avec des inscriptions ne peut pas repasser en brouillon (par `PATCH /:id`) | S « published with a registration + status "draft" in the body: stays published… registration kept » |
+| Dépublication par `PATCH /:id` sans participation | S « published without participations + status "draft": still published… » |
+| Publication sans `activity:publish` (🟡 revue) | S « draft + status "published" in the body: stays a draft… 404 » |
+| Valeur invalide | S « an invalid status value in the body is ignored » |
+| Non-régression modification | S « non-regression: an update without status… » |
+| `ValidationPipe` de `main.ts` (whitelist + forbidNonWhitelisted + transform) | V « a body carrying status "draft"/"published" is refused with 400 "property status should not exist" », « status is no longer a declared field… », « control: a valid body without status is accepted », « the PATCH /activities/:id body is typed UpdateActivityRequest » |
+
+**Contre-vérification** : les specs ont été lancées sur une copie temporaire hors dépôt avec l'ancien code (`UpdateActivityRequest` de `HEAD`, avec `status`, et la fusion `{ ...activity, ...activityData }`). Résultat : 8 échecs attendus (4 tests S « ignores status », 3 refus V, plus le contrôle V, car l'ancien DTO garde une propriété `status`). Le code de production du dépôt n'a pas été modifié.
+
+#### Rework 2/3 — D26 (`id` du corps ignoré par `updateActivity`)
+
+**Fichier** : S = `activities.service.spec.ts` (+7 tests, bloc « updateActivity ignores the body id (US-004 R10 · D26) »). Pour chaque cas, on vérifie : un seul `save`, sur l'id de l'URL, et l'autre activité strictement inchangée (`toEqual` sur son état d'avant).
+
+**Commande** : `cd backend; npx jest --passWithNoTests` → **10 suites, 202 réussis / 0 échoué / 0 ignoré** (observé avec le correctif dev-back présent). `npx eslint src/activities/activities.service.spec.ts` sans erreur.
+
+| Cas | Test (S) |
+|---|---|
+| Contournement de R10 : `PATCH /:brouillon` avec `id` = activité publiée qui a des inscriptions | « PATCH /:draftId with body id = published activity with a registration… stays published and untouched » |
+| Contournement de `activity:publish` : `PATCH /:publiée` avec `id` = brouillon | « PATCH /:publishedId with body id = draft: the draft stays a draft… 404 » |
+| Contournement du contrôle « passée » : `PATCH /:future` avec `id` = activité passée | « PATCH /:futureId with body id = past activity: the past activity is untouched » |
+| Contrôle « passée » fait sur l'activité de l'URL | « PATCH /:pastId with body id = future activity: 400… nothing saved » |
+| `id` du corps inexistant : aucune ligne créée | « body id of a non-existent activity: no new row… » |
+| `:id` introuvable : 404, même si l'`id` du corps existe | « URL id not found: 404 even if the body id exists » |
+| Non-régression : `id` du corps = `:id` | « non-regression: body id equal to the URL id… » |
+
+**Contre-vérification** : sur une copie temporaire hors dépôt (supprimée ensuite), j'ai remis l'ancienne fusion `{ ...activity, ...activityData, status: activity.status }`. Résultat : **4 échecs attendus** (brouillon→publiée, publiée→brouillon, écrasement d'une activité passée, création d'une ligne) et 3 réussites (passée, 404, non-régression), qui sont correctes aussi avec l'ancien code.
+<!-- BEGIN front (T4, tester) -->
+### Front (T4)
+
+**Fichiers** : `front/src/app/features/activities/activity-detail/activity-detail.component.spec.ts` (10 tests), `activity-form/activity-form.component.spec.ts` (20), `activity-list/activity-list.component.spec.ts` (9).
+
+**Commande** : `cd front; npx ng test --watch=false` → **4 fichiers, 46 réussis / 0 échec / 0 ignoré** (39 US-004 + 7 US-001 existants), observé le 2026-11-30 avec T2 présent dans la copie de travail. Prettier et ESLint sans erreur sur les 3 specs.
+
+**Méthode** : Vitest + TestBed, `ActivitiesRepository`, `UsersRepository` et `AuthService` simulés (`can`/`canAny` réels sur une liste de permissions). Textes réels de `fr.json` chargés, comparaison insensible à la casse et aux espaces (D20). Horloge figée : seul `Date` est simulé (`vi.useFakeTimers({ toFake: ['Date'] })`, 2026-06-15). Aucun réseau. `ResizeObserver` est simulé dans la spec de la liste, car jsdom ne le fournit pas et `p-tablist` l'utilise. Codes d'erreur écrits en dur (`ACTIVITY_HAS_PARTICIPATIONS`, `ACTIVITY_NOT_PUBLISHED`) pour détecter un écart avec le back (ADR-0002).
+
+| Scénario §2 / décision | Test(s) |
+|---|---|
+| L'écran affiche un message clair sur le lien direct d'un brouillon | detail › « shows « Activité introuvable ou indisponible » on a 404… » (une seule zone `role="alert"`, lien « Retour aux activités » → `/activities` hors alerte, fil d'Ariane = « Activités », pas de « Chargement », aucun appel `/participants`) |
+| L'écran affiche le même message pour une activité inexistante | detail › « renders exactly the same screen for a hidden draft and for an unknown id » |
+| D19 — inscription en 404 page ouverte | detail › « switches to the « introuvable » state… focuses « Retour aux activités » » (pas de rechargement) ; « keeps the current behaviour on another registration error » |
+| §4 Accessibilité — pas de focus auto au chargement | detail › « does not move the focus automatically… » |
+| D18 — autres erreurs du détail | detail › « keeps the current behaviour on a non-404 error » |
+| Un gestionnaire consulte le détail d'un brouillon (écran) | detail › « shows the activity, the « Brouillon » badge and the full breadcrumb for a manager » |
+| Un membre s'inscrit toujours à une activité publiée | detail › « still registers a member… » ; list › « still shows « Inscrit »… » |
+| L'écran masque les actions de validation de participation sur un brouillon | detail › « hides « Valider présence », « Marquer absent » and « Ajouter et marquer présent(s) »… keeps « Supprimer l'inscription » » |
+| L'écran affiche toujours les actions… sur une activité publiée | detail › « still shows the attendance actions on a past published activity » |
+| Un créateur sans droit de gestion revient à la liste après avoir créé un brouillon | form › « sends a non-manager creator back to /activities… » ; list › « shows « Activité créée, en attente de publication »… » (et absence de « introuvable »), « announces the message once, in a role="status" region, without close button », « keeps the message while switching tabs », « consumes the notice », « does not show the message when the list is opened normally », « does not show the message again on a second visit » |
+| Un gestionnaire est toujours envoyé vers le détail de l'activité qu'il crée | form › « sends a manager with … to the created activity detail » ×3 (edit seul = `encoder.limite`, publish seul, les deux) |
+| Création sans statut (§4.2) | form › « does not send any status in the creation request » |
+| L'écran explique pourquoi une activité ne peut pas repasser en brouillon | form › « shows the R10 message on a 400 ACTIVITY_HAS_PARTICIPATIONS… », « announces the R10 message once, in a role="alert" region linked to the status button » (`aria-describedby`), « keeps the focus on « Dépublier » », « neither reloads nor resets the fields » |
+| L'écran permet toujours de repasser en brouillon une activité sans inscription ni présence | form › « presents the activity as draft (« Publier ») on success… » |
+| Refus autres que R10 (§3) | form › « does not show the R10 message on … » ×4 (400 sans code, 400 autre code, 500, 409 avec le code) |
+| Verrou double clic sur `setStatus` (§4.3, C7) | form › « locks the three buttons… single request on double click », « also unlocks the buttons after a refusal » |
+| Message R10 effacé (§4.3 étape 5) | form › « hides the R10 message on the next click… », « … when the form is submitted » |
+| Non-régression modification | form › « still navigates to the activity detail after an update, without notice » |
+| Un membre ne voit que les publiées / un gestionnaire voit les brouillons (côté écran : aucun filtre front, badge) | list › « lists exactly the activities returned by the API… », « shows the « Brouillon » badge on drafts returned to a manager » |
+
+Les autres scénarios de §2 (404/400 API, permissions, R10 côté serveur) relèvent du back (T3).
+
+**Couverture** : delta non mesuré (pas de rapport de couverture configuré pour le front).
+
+**Limite** : les tests ont été écrits sur les contrats C4–C7 et n'ont été exécutés qu'avec T2 déjà présent. Aucun test n'a été vu en rouge contre l'ancien code. Chaque scénario a pourtant au moins une assertion positive sur un comportement nouveau (nouvelles clés `fr.json`, état Introuvable, message R10, requête unique, actions masquées).
+<!-- END front (T4, tester) -->
 
 ## 8. Review Findings
-_(pending)_
+
+Revue du 2026-11-30 (Bernadette) sur la copie de travail : 13 fichiers modifiés et 11 nouveaux (git diff + fichiers non suivis). Contrôles faits : autorisations sur les 13 routes de `ActivitiesController`, fuite de brouillon par liste, détail, participants, inscription, désinscription, validations et profil, indiscernabilité 404, recherche de secrets sur les lignes ajoutées (aucun), requêtes SQL ajoutées, conventions ADR-0002, écarts avec le Gherkin.
+
+- ✅ RÉSOLU (rework 1, D24 = A) — 🔴 ci-dessous : contournement de R10 par le champ `status` de `PATCH /activities/:id`. Voir « Revue du rework 1 » plus bas.
+- 🔴 BLOCKING — Contrôle d'accès / écart Gherkin (R10, D10) : `PATCH /activities/:id` permet toujours de repasser en brouillon une activité publiée qui a des inscriptions ou des présences. `UpdateActivityRequest` accepte un champ `status` (`@IsOptional() @IsEnum`), le `ValidationPipe` le garde (champ déclaré), et `updateActivity` le recopie tel quel (`{ ...activity, ...activityData }`) sans passer par le contrôle R10 de `updateStatus`. Il suffit de `activity:edit`, sans `activity:publish` (cas de `encoder.limite`). Le scénario « Une activité avec des inscriptions ne peut pas repasser en brouillon » n'est donc vrai que pour la route `/status`, et le chemin que D10 voulait fermer (inscriptions sur un brouillon, ensuite cachées aux membres) reste ouvert. Aucun test ne couvre ce cas (`activities.service.spec.ts` n'appelle jamais `updateActivity`).
+  File: backend/src/activities/activities.service.ts:218 (aussi `models/update-activity.request.ts:56-59`, `activities.controller.ts:83-95`) · Impact: un porteur de `activity:edit` dépublie une activité qui a des inscriptions ; les membres inscrits la perdent de vue (404) et leurs inscriptions restent sur un brouillon, ce que R10 interdit · Fix: dans `updateActivity`, si `activityData.status === DRAFT` et que l'activité est `published`, appliquer le même `hasParticipations` → `activityBadRequest(HAS_PARTICIPATIONS)` avant le `save`, avec un test service (inscription → 400 + reste publiée ; sans participation → OK) · Owner: dev-back (correctif), tester (test)
+
+- ✅ RÉSOLU (rework 1, D24 = A) — 🟡 ci-dessous : publication sans `activity:publish` par le champ `status`.
+- 🟡 WARNING — Contrôle d'accès (préexistant, révélé par cette revue) : par la même route `PATCH /activities/:id`, un porteur de `activity:edit` sans `activity:publish` peut **publier** un brouillon (`status: "published"` dans le corps). La permission `activity:publish` de `PATCH /:id/status/:s` est donc contournable. C'est le même défaut que la création directe d'une activité publiée, déjà sortie du périmètre en §3 (dernière puce). Le front n'envoie jamais `status` en modification (`front/src/app/features/activities/activity-form/activity-form.converter.ts:4-14`), donc retirer `status` de `UpdateActivityRequest` ne changerait rien à l'écran et corrigerait les deux points d'un coup. Mais cela change le contrat de l'API de modification, que §3 déclare « inchangé ».
+  File: backend/src/activities/models/update-activity.request.ts:56-59 · Impact: `encoder.limite` (publish refusé) peut publier par l'API ; la séparation edit/publish ne vaut qu'à l'écran · Fix: soit retirer `status` de `UpdateActivityRequest` dans cette US (ce qui clôt aussi le 🔴 ci-dessus), soit l'ajouter à l'issue de suivi proposée en §3 « [SEC] Un utilisateur sans `activity:publish` peut créer une activité déjà publiée » et l'accepter en dette · Owner: user (décision), puis dev-back · **Needs risk decision**
+
+- 🟢 NIT — Dette acceptée à reporter (D21 = A) : course « dépublier » ∥ « inscription/présence » (contrôle puis écriture sans verrou). Le code correspond à la décision (commentaire `activities.service.ts:410`). Le finalizer reporte la ligne **SD-008** dans `docs/codebase/SECURITY-DEBT.md` avec le texte proposé en §5 Risques. Une fois le 🔴 corrigé, ajouter `updateActivity` à la colonne Location.
+  File: backend/src/activities/activities.service.ts:410-417 · Impact: en cas de course, une inscription ou une présence peut se retrouver sur un brouillon (fenêtre de quelques ms, supprimable, D12) · Fix: ajouter SD-008 · Owner: finalizer
+
+- 🟢 NIT — Indices de l'existence d'un brouillon (acceptés en §5 Risques et par le texte de R8, aucun compte du seed n'est concerné) : un porteur de `activity:delete`, ou de `attendance:validate` sans `activity:edit` ni `activity:publish`, peut savoir qu'un brouillon existe. `DELETE /:id` répond 200 au lieu de 404, et `validate`/`invalidate`/`bulk-add` répondent 400 `ACTIVITY_NOT_PUBLISHED` au lieu de 404 (`findVisibleById(activityId, true)`). Ce risque n'est écrit que dans la US. Il disparaîtra si on ne le reporte pas dans le registre.
+  File: backend/src/activities/activities.service.ts:169 (et `:121-125` pour la suppression) · Impact: aucun aujourd'hui ; un rôle créé plus tard avec l'une de ces permissions seules aurait cet indice · Fix: reporter une ligne SD-009 dans `SECURITY-DEBT.md` en citant §5 Risques et R8 · Owner: finalizer
+
+Contrôlés, sans remarque :
+- **Autorisations** : `@Permissions(ACTIVITY_READ)` sur la liste et le détail. `includeDrafts` est calculé à partir des permissions effectives (`resolvePermissions`, `req.user.role` chargé par `users.service.ts:28-33`) et passé aux 5 routes de lecture et d'inscription. Les validations ne regardent pas `includeDrafts` (400 pour tous, conforme à C2).
+- **404 indiscernable** : un brouillon caché et un identifiant inexistant passent par la même ligne (`activities.service.ts:147-154`) : même exception, même message, une seule lecture par clé primaire, donc pas d'écart de temps. Le refus 404 passe avant « date limite » et « ne demande pas d'inscription ».
+- **Profil** (`/users/:id/validated-activities`) : il peut encore contenir des brouillons, déjà hors périmètre par D12. R8 empêche désormais toute nouvelle présence sur un brouillon (sauf la course SD-008).
+- **Secrets** : aucun. `seed-data.ts` ne contient que des données factices déplacées sans changement de valeur.
+- **Dépendances** : aucune ajoutée.
+- **Performance** : le filtre est fait en SQL (`WHERE status`). Une lecture par clé primaire est ajoutée sur `/participants`. Un ou deux `COUNT` sont faits seulement pour `published → draft` (préfixe `activityId` couvert par les index uniques US-002). `resolvePermissions` est calculé en mémoire. L'absence de pagination de `findAll` existait déjà.
+- **Conventions** : ADR-0002 est respecté. Les codes sont déclarés dans `activity-errors.ts` et copiés dans `activity-error.model.ts`, le 404 n'a pas de code et le front ne lit jamais `message`. La BOM des fichiers back existait déjà.
+- **Front** : `catchError` est placé dans le `switchMap`. Le masquage R14 dépend de `status === 'published'`. Le drapeau du message après création n'est lu qu'une fois et ne passe pas par `history.state`. Aucune donnée de brouillon n'est affichée quand le détail est en 404.
+
+### Revue du rework 1/3 (2026-11-30, Bernadette)
+
+Contrôles : `git diff` de `update-activity.request.ts`, `activities.service.ts` (`updateActivity`), `main.ts`, des deux specs du rework, et chemin d'appel front (`activity-form.converter.ts`, `activities.repository.ts:55-56`). Résultats de l'orchestrateur repris tels quels : build, eslint et jest 195/195 (10 suites) côté back ; front inchangé (46/46).
+
+- Le champ `status` n'est plus dans `UpdateActivityRequest` (`models/update-activity.request.ts`). Le `ValidationPipe` global (`main.ts:20-24`, `whitelist` + `forbidNonWhitelisted`) refuse donc tout corps qui contient `status` (400 « property status should not exist »). La défense en profondeur `status: activity.status` (`activities.service.ts:219`) écrase toute valeur venue d'un appel interne. Les deux points (dépublication malgré des participations, publication sans `activity:publish`) sont fermés pour le champ `status`.
+- Le front n'envoie jamais `status` en modification (`activity-form.converter.ts:4-14`) : aucune régression à l'écran.
+- Les tests couvrent bien le correctif : 5 tests service (inscription → reste publiée, inscription conservée ; brouillon → reste brouillon et 404 membre ; valeur invalide ; non-régression) et 5 tests sous un `ValidationPipe` configuré comme `main.ts`, dont un qui vérifie le type du `@Body`. Le tester a vu 8 tests échouer sur l'ancien code.
+- SD-008 (NIT ci-dessus) : `updateActivity` ne change plus jamais le statut, donc la colonne Location **n'a pas** à le mentionner. Ma recommandation précédente est annulée. Texte inchangé sinon.
+
+- ✅ RÉSOLU (rework 2, D26 = A, remplace D25) — 🟡 ci-dessous : le champ `id` du corps. Voir « Revue du rework 2/3 » plus bas. La ligne **SD-010** proposée ici **ne s'applique plus** : le finalizer ne doit pas la reporter, et l'issue de suivi n'est pas nécessaire.
+- 🟡 WARNING — Contrôle d'accès (préexistant, D25 = C) : le champ `id` du corps de `PATCH /activities/:id` est recopié par `{ ...activity, ...activityData, status: activity.status }`. TypeORM fait alors le `save` sur la ligne désignée par le corps, pas sur `:id`. Avec le correctif D24, cette ligne reçoit en plus **le statut de l'activité `:id`**. Un porteur de `activity:edit` (qui voit tous les brouillons et leurs ids) peut donc encore : (1) **dépublier une activité qui a des inscriptions ou des présences** : `PATCH /activities/<brouillon futur>` avec `id = <activité publiée>` dans le corps, ce qui contourne R10/D10 ; (2) **publier un brouillon sans `activity:publish`**, en inversant les deux ids ; (3) modifier une activité **passée**, car `assertNotPast` ne vérifie que `:id` ; (4) recopier `createdById` et les autres colonnes de `:id` sur la cible. Le Gherkin « Une activité avec des inscriptions ne peut pas repasser en brouillon » n'est donc vrai que si le client ne falsifie pas le corps. La note de dev-back qui a servi à décider D25 (§6, « pourrait viser une autre ligne ») ne citait ni R10 ni `activity:publish`. Je demande donc de confirmer D25 en connaissant cet impact. Autre point (d'après le code, à confirmer en exécution) : `id` est obligatoire dans le modèle (`@IsString() @IsNotEmpty()`, sans `@IsOptional`), alors que le front ne l'envoie pas (`activity-form.converter.ts:4-14`). La modification depuis l'écran recevrait donc déjà un 400 avant cette US. Si c'est confirmé, retirer `id` du modèle corrigerait aussi l'écran.
+  File: backend/src/activities/models/update-activity.request.ts:14-17 · backend/src/activities/activities.service.ts:219 · Impact: R10 (cœur de cette US) et la séparation edit/publish restent contournables par l'API pour tout porteur de `activity:edit` (`encoder.limite` dans le seed) ; inscriptions des membres cachées sur un brouillon · Fix: [A recommandé, une ligne + un test] forcer `id: activity.id` dans la même fusion (`{ ...activity, ...activityData, id: activity.id, status: activity.status }`), ou [B] retirer `id` de `UpdateActivityRequest` ; sinon garder D25 = C et reporter **SD-010** dans `SECURITY-DEBT.md` (Risque : « Le corps de `PATCH /activities/:id` peut viser une autre activité par son `id` ; la cible reçoit tous les champs, y compris le statut de `:id`. Cela contourne R10 (dépublication avec participations), `activity:publish` et le refus des activités passées. Pour tout porteur de `activity:edit`. » · Location : `backend/src/activities/models/update-activity.request.ts:14-17`, `backend/src/activities/activities.service.ts:219` · Accepted in : US-004 D25 · Date : 2026-11-30), et ouvrir l'issue de suivi « [SEC] PATCH /activities/:id — l'id du corps peut viser une autre activité » · Owner: user (décision), puis dev-back + tester (A/B) ou finalizer (SD-010 + issue) · **Needs risk decision**
+
+Rien d'autre : pas de secret ni de dépendance ajoutés, pas de nouvelle requête (le correctif ne change que la fusion en mémoire).
+
+### Revue du rework 2/3 (2026-11-30, Bernadette)
+
+Contrôles : `activities.service.ts` (`updateActivity`), `models/update-activity.request.ts`, bloc de tests « updateActivity ignores the body id (US-004 R10 · D26) » (`activities.service.spec.ts:1584-1743`), chemin d'appel front (`activity-form.converter.ts:4-14`, `activities.repository.ts:55-56`). Résultats de l'orchestrateur repris tels quels : build, eslint et jest 202/202 (10 suites) côté back ; front inchangé depuis le dernier passage vert (build/lint/format/test 46/46).
+
+- La fusion est maintenant `{ ...activity, ...activityData, id: activity.id, status: activity.status }` (`activities.service.ts:220-225`). `id` et `status` sont écrits **après** le corps, à partir de la ligne lue par l'`:id` de l'URL, donc le `save` vise toujours cette ligne, avec son statut. `assertNotPast` (`:207`) porte sur la même ligne. Les quatre contournements de D25 sont fermés : dépublication malgré des participations (R10/D10), publication sans `activity:publish`, écriture sur une activité passée, recopie de colonnes vers une autre ligne. Les autres champs acceptés par le `ValidationPipe` (`whitelist` + `forbidNonWhitelisted`) sont seulement ceux du modèle (`update-activity.request.ts:13-52`) : `createdById` et les relations restent refusés.
+- Les 7 tests couvrent les deux sens d'inversion des ids (R10 avec inscription, puis contrôle de la vue membre ; publication d'un brouillon, puis 404 membre), les deux cas d'activité passée, un `id` de corps inexistant (pas de nouvelle ligne), une URL inexistante (404, aucun `save`) et la non-régression. Chaque test vérifie un seul `save`, sur l'id de l'URL. Le tester a vu les 4 tests de contournement échouer sur l'ancienne fusion.
+- Le Gherkin « Une activité avec des inscriptions ne peut pas repasser en brouillon » est maintenant vrai pour toutes les routes, même si le client falsifie le corps.
+
+- 🟢 NIT — Hors périmètre (préexistant, non vérifié en exécution, couvert par D16) : `id` est toujours obligatoire dans `UpdateActivityRequest` (`@IsString() @IsNotEmpty()`, sans `@IsOptional`), alors que le front ne l'envoie pas en modification (`activity-form.converter.ts:4-14`). D'après le code, l'enregistrement depuis l'écran de modification reçoit donc un 400 « id should not be empty », et cela avant cette US (le diff de ce fichier ne retire que `status`). Ce n'est pas un problème de sécurité : depuis D26, la valeur de `id` est ignorée.
+  File: backend/src/activities/models/update-activity.request.ts:14-17 · Impact: si c'est confirmé, aucune activité ne peut être modifiée depuis l'écran · Fix: vérifier en exécution, puis ouvrir une issue « [BUG] Modification d'une activité : 400 car `id` est obligatoire dans le corps » (correctif probable : retirer `id` du modèle ou ajouter `@IsOptional()`) · Owner: finalizer (issue)
+
+Rappel pour le finalizer : reporter **SD-008** et **SD-009** (NIT plus haut) dans `docs/codebase/SECURITY-DEBT.md`. **Ne pas** reporter SD-010.
+
+Rien d'autre : pas de secret ni de dépendance ajoutés, pas de nouvelle requête, la taille du correctif est de quelques lignes.
 
 ## 9. Decisions
 - D1 · 2026-11-30 · Qui voit les brouillons — chosen: [A] `activity:edit` OU `activity:publish` · options: A edit|publish / B edit seul / C publish seul / D A + créateur · asked by: business-analyst · decided by: user
@@ -818,6 +1070,9 @@ _(pending)_
 - D21 · 2026-11-30 · Course « dépublier » ∥ « s'inscrire » — chosen: [A] contrôle puis écriture sans verrou, fenêtre notée en dette · options: A sans verrou / B transaction avec verrou · asked by: architect · decided by: user
 - D22 · 2026-11-30 · ADR-0002 champ `code` dans les refus métier — chosen: accepter · options: accepter / refuser · asked by: architect · decided by: user
 - D23 · 2026-11-30 · Plan gate — chosen: approuver le plan (track full ; équipe dev-back, dev-front, tester ; 4 tâches, 1 vague) · options: approuver / changer track ou équipe / réviser spec / réviser design ou architecture · asked by: factory · decided by: user
+- D24 · 2026-11-30 · Champ `status` sur `PATCH /activities/:id` (contournement R10 et `activity:publish`) — chosen: [A] retirer `status` de `UpdateActivityRequest` (le contrat de modification change, en dérogation au §3) · options: A retirer status / B contrôle R10 dans updateActivity + publication en dette · asked by: security-perf-reviewer · decided by: user
+- D25 · 2026-11-30 · Champ `id` du corps de `PATCH /activities/:id` recopié par `updateActivity` (peut viser une autre activité) — chosen: [C] hors périmètre, en dette (SECURITY-DEBT) + issue de suivi · options: A forcer id = :id / B retirer id du modèle / C hors périmètre · asked by: dev-back · decided by: user
+- D26 · 2026-11-30 · D25 révisé (le champ `id` du corps rouvre le contournement R10 / `activity:publish` / activité passée) — chosen: [A] forcer `id: activity.id` dans `updateActivity` (remplace D25) · options: A forcer id = :id / B retirer id du modèle / C confirmer hors périmètre · asked by: security-perf-reviewer · decided by: user
 
 ## 10. Changelog
 - 2026-11-30 — new-us: skeleton created
@@ -830,4 +1085,10 @@ _(pending)_
 - 2026-11-30 — architect: §5 Tech Design (C1–C7, 4 tâches, 1 vague) ; ADR-0002 proposed ; D21, D22 à décider
 - 2026-11-30 — architect: D21=A, D22 accepted, ADR-0002 accepted, CONVENTIONS updated → status arch
 - 2026-11-30 — factory: plan gate approved (D23), track full
+- 2026-11-30 — dev-back, dev-front, tester: build T1–T4 done; integration check green (back build/lint/jest 185 ✓, front build/lint/format/test 46 ✓) → status dev
+- 2026-11-30 — security-perf-reviewer: REWORK 1/3 (R10 bypass via PATCH /activities/:id) ; D24 = A
+- 2026-11-30 — dev-back, tester: rework 1 (D24) done ; D25 = C ; re-review → DECISION ; D26 = A (supersedes D25) → rework 2/3
+- 2026-11-30 — dev-back, tester: rework 2 (D26) done ; back build/lint/jest 202 ✓
+- 2026-11-30 — security-perf-reviewer: DONE (0 blocking) → status reviewed
+- 2026-11-30 — finalizer: SD-008/SD-009 recorded, INDEX + README refreshed → status done
 - 2026-11-30 — business-analyst: D5–D8 intégrées (R6–R9, 5 scénarios ajoutés) ; round 3 ouvert (Q9–Q12)

@@ -16,3 +16,4 @@ _(none)_
 | [US-001](US-001-couper-la-session-d-un-compte-inactif.md) | Couper la session d'un compte inactif | #4 | 2026-11-24 |
 | [US-002](US-002-empecher-les-doublons-d-inscription-et-de-presence.md) | Empêcher les doublons d'inscription et de présence | #23 | 2026-11-30 |
 | [US-003](US-003-outillage-front-eslint-format-coherent-readme.md) | Outillage front : ESLint, format cohérent, README | #39 | 2026-11-30 |
+| [US-004](US-004-cacher-les-brouillons-d-activites-aux-membres.md) | Cacher les brouillons d'activités aux membres | #10 | 2026-11-30 |
