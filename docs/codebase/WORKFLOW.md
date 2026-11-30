@@ -1,7 +1,7 @@
 # Factory Workflow
 
 ## Repository
-- GitHub: `guillaume-f/cmdh-intranet` · default branch: `main` · branch pattern: `feature/<issue>-<slug>`
+- GitHub: `guillaume-f/cmdh-intranet` · default branch: `develop` · branch pattern: `feature/<issue>-<slug>`
 - Language (US, issue comments, PRs): fr
 
 ## Team
