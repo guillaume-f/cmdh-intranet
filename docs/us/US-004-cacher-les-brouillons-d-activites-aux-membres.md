@@ -1073,6 +1073,7 @@ Rien d'autre : pas de secret ni de dépendance ajoutés, pas de nouvelle requêt
 - D24 · 2026-11-30 · Champ `status` sur `PATCH /activities/:id` (contournement R10 et `activity:publish`) — chosen: [A] retirer `status` de `UpdateActivityRequest` (le contrat de modification change, en dérogation au §3) · options: A retirer status / B contrôle R10 dans updateActivity + publication en dette · asked by: security-perf-reviewer · decided by: user
 - D25 · 2026-11-30 · Champ `id` du corps de `PATCH /activities/:id` recopié par `updateActivity` (peut viser une autre activité) — chosen: [C] hors périmètre, en dette (SECURITY-DEBT) + issue de suivi · options: A forcer id = :id / B retirer id du modèle / C hors périmètre · asked by: dev-back · decided by: user
 - D26 · 2026-11-30 · D25 révisé (le champ `id` du corps rouvre le contournement R10 / `activity:publish` / activité passée) — chosen: [A] forcer `id: activity.id` dans `updateActivity` (remplace D25) · options: A forcer id = :id / B retirer id du modèle / C confirmer hors périmètre · asked by: security-perf-reviewer · decided by: user
+- D27 · 2026-11-30 · PR à 31 fichiers (max-files 30) — chosen: pousser une seule PR · options: une PR / découper en deux · asked by: factory · decided by: user
 
 ## 10. Changelog
 - 2026-11-30 — new-us: skeleton created
@@ -1091,4 +1092,5 @@ Rien d'autre : pas de secret ni de dépendance ajoutés, pas de nouvelle requêt
 - 2026-11-30 — dev-back, tester: rework 2 (D26) done ; back build/lint/jest 202 ✓
 - 2026-11-30 — security-perf-reviewer: DONE (0 blocking) → status reviewed
 - 2026-11-30 — finalizer: SD-008/SD-009 recorded, INDEX + README refreshed → status done
+- 2026-11-30 — factory: pre-push check green (back build + jest 202 ✓, front build + test 46 ✓) ; PR opened (31 files, D27)
 - 2026-11-30 — business-analyst: D5–D8 intégrées (R6–R9, 5 scénarios ajoutés) ; round 3 ouvert (Q9–Q12)
