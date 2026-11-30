@@ -167,6 +167,13 @@
   </div>
 
   <!-- Submit -->
+  @if (unpublishBlocked()) {
+    <p-message
+      id="unpublish-blocked-message"
+      severity="error"
+      [text]="'ACTIVITIES.ERRORS.UNPUBLISH_HAS_PARTICIPATIONS' | translate"
+    />
+  }
   <div class="flex justify-between">
     <p-button
       type="button"
@@ -176,14 +183,18 @@
       (click)="cancel()"
     />
     <div>
-      <p-button
+      <button
+        pButton
+        #statusButton
         class="ml-4"
         type="button"
         severity="secondary"
-        [label]="publishLabelKey() | translate"
+        [attr.aria-describedby]="unpublishBlocked() ? 'unpublish-blocked-message' : null"
         [disabled]="isLoading()"
         (click)="setStatus()"
-      />
+      >
+        {{ publishLabelKey() | translate }}
+      </button>
       <p-button
         class="ml-4"
         type="submit"

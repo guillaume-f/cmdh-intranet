@@ -7,7 +7,16 @@
 </app-page-header>
 
 <div class="space-y-4">
-  @if (activity(); as currentActivity) {
+  @if (notFound()) {
+    <div
+      class="space-y-4 border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-slate-600"
+    >
+      <p role="alert">{{ 'ACTIVITIES.DETAIL.NOT_FOUND' | translate }}</p>
+      <a pButton routerLink="/activities" #backLink>
+        {{ 'ACTIVITIES.DETAIL.BACK_TO_LIST' | translate }}
+      </a>
+    </div>
+  } @else if (activity(); as currentActivity) {
     <div class="grid gap-6 lg:grid-cols-3">
       <section class="space-y-6 border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
         <div class="space-y-2">
@@ -118,7 +127,7 @@
       </aside>
     </div>
   } @else {
-    <p>Chargement de l'activité...</p>
+    <p role="status">Chargement de l'activité...</p>
   }
 </div>
 

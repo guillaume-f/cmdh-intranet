@@ -5,10 +5,12 @@ import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import dayjs from 'dayjs';
 import { ButtonDirective } from 'primeng/button';
+import { MessageModule } from 'primeng/message';
 import { Tab, TabList, TabPanel, TabPanels, Tabs } from 'primeng/tabs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { ActivitiesRepository } from '../../../repositories/activities/activities.repository';
 import { PageHeaderComponent } from '../../shell/page-header.component';
+import { ActivityCreationNoticeService } from '../activity-creation-notice.service';
 
 @Component({
   selector: 'app-activity-list',
@@ -17,6 +19,7 @@ import { PageHeaderComponent } from '../../shell/page-header.component';
     RouterLink,
     NgTemplateOutlet,
     ButtonDirective,
+    MessageModule,
     Tabs,
     TabList,
     Tab,
@@ -31,6 +34,10 @@ import { PageHeaderComponent } from '../../shell/page-header.component';
 export class ActivityListComponent {
   private readonly activitiesRepository = inject(ActivitiesRepository);
   private readonly authService = inject(AuthService);
+  private readonly creationNotice = inject(ActivityCreationNoticeService);
+
+  /** R9 / D17: read once; stays while the list lives, gone after leaving it. */
+  protected readonly showCreatedNotice = signal(this.creationNotice.consume());
 
   protected canRegister = signal(this.authService.can('registration:create'));
 
